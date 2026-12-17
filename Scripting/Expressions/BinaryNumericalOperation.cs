@@ -17,6 +17,11 @@ namespace BGC.Scripting
             Type arg1Type = arg1.GetValueType();
             Type arg2Type = arg2.GetValueType();
 
+            if (operatorToken.operatorType == Operator.Power)
+            {
+                return CreatePowerOperation(arg1, arg2, operatorToken);
+            }
+
             if (!arg1Type.IsExtendedPrimitive() && !arg1Type.IsEnum)
             {
                 throw new ScriptParsingException(
@@ -45,6 +50,40 @@ namespace BGC.Scripting
             return new BinaryNumericalOperation(arg1, arg2, promotedType, operatorToken);
         }
 
+        /// <summary>
+        /// The ^ operator raises its left operand to the power of its right operand. It accepts any
+        /// pair of numbers and always produces a double, so 2^-1 is 0.5 and no result is truncated
+        /// to an integer. It is never exclusive-or: scripts use != on bools and GeneralMath.Xor
+        /// on integers for that.
+        /// </summary>
+        private static IExpression CreatePowerOperation(
+            IValueGetter arg1,
+            IValueGetter arg2,
+            OperatorToken operatorToken)
+        {
+            Type arg1Type = arg1.GetValueType();
+            Type arg2Type = arg2.GetValueType();
+
+            if (!arg1Type.IsPowerOperandType() || !arg2Type.IsPowerOperandType())
+            {
+                throw new ScriptParsingException(
+                    source: operatorToken,
+                    message: $"Operator ^ raises a number to a power and cannot be applied to operands of type {arg1Type.Name} and {arg2Type.Name}. " +
+                        "For exclusive-or, use != on bools or GeneralMath.Xor on integers.");
+            }
+
+            //Constant case
+            if (arg1 is LiteralToken litArg1 && arg2 is LiteralToken litArg2)
+            {
+                return new ConstantToken(
+                    operatorToken,
+                    PerformPower(litArg1.GetAs<object>(), litArg2.GetAs<object>()),
+                    typeof(double));
+            }
+
+            return new BinaryNumericalOperation(arg1, arg2, typeof(double), operatorToken);
+        }
+
         private BinaryNumericalOperation(
             IValueGetter arg1,
             IValueGetter arg2,
@@ -70,7 +109,7 @@ namespace BGC.Scripting
 
                     case Operator.BitwiseAnd:
                     case Operator.BitwiseOr:
-                    case Operator.BitwiseXOr:
+                    case Operator.Power:
                         //Acceptable
                         break;
 
@@ -104,7 +143,7 @@ namespace BGC.Scripting
                     case Operator.Modulo:
                     case Operator.BitwiseAnd:
                     case Operator.BitwiseOr:
-                    case Operator.BitwiseXOr:
+                    case Operator.Power:
                     case Operator.BitwiseLeftShift:
                     case Operator.BitwiseRightShift:
                         throw new ScriptParsingException(operatorToken, $"Operator {operatorType} cannot be applied to operands of type {arg1} and {arg2}.");
@@ -124,7 +163,6 @@ namespace BGC.Scripting
                     Operator.Modulo => "op_Modulus",
                     Operator.BitwiseLeftShift => "op_LeftShift",
                     Operator.BitwiseRightShift => "op_RightShift",
-                    Operator.BitwiseXOr => "op_ExclusiveOr",
                     Operator.BitwiseAnd => "op_BitwiseAnd",
                     Operator.BitwiseOr => "op_BitwiseOr",
                     _ => null,
@@ -176,7 +214,7 @@ namespace BGC.Scripting
                 case Operator.Modulo: return PerformModulo(arg1, arg2);
                 case Operator.BitwiseLeftShift: return PerformBitwiseLeftShift(arg1, arg2);
                 case Operator.BitwiseRightShift: return PerformBitwiseRightShift(arg1, arg2);
-                case Operator.BitwiseXOr: return PerformBitwiseXOr(arg1, arg2);
+                case Operator.Power: return PerformPower(arg1, arg2);
                 case Operator.BitwiseAnd: return PerformAnd(arg1, arg2);
                 case Operator.BitwiseOr: return PerformOr(arg1, arg2);
                 default: throw new ArgumentException($"Unexpected Operator {operatorType}");
@@ -1814,217 +1852,8 @@ namespace BGC.Scripting
             return arg1Type.InvokeStaticMethod("op_RightShift", arg1, arg2);
         }
 
-        public static object PerformBitwiseXOr(object arg1, object arg2)
-        {
-            Type arg1Type = arg1.GetType();
-            Type arg2Type = arg2.GetType();
-
-            if (arg1Type.IsExtendedPrimitive() && arg2Type.IsExtendedPrimitive())
-            {
-                switch (arg1)
-                {
-                    case bool prim1:
-                        switch (arg2)
-                        {
-                            case bool prim2: return prim1 ^ prim2;
-                        }
-                        break;
-                    case byte prim1:
-                        switch (arg2)
-                        {
-                            case byte prim2: return prim1 ^ prim2;
-                            case sbyte prim2: return prim1 ^ prim2;
-                            case short prim2: return prim1 ^ prim2;
-                            case ushort prim2: return prim1 ^ prim2;
-                            case int prim2: return prim1 ^ prim2;
-                            case uint prim2: return prim1 ^ prim2;
-                            case long prim2: return prim1 ^ prim2;
-                            case ulong prim2: return prim1 ^ prim2;
-                            case nint prim2: return prim1 ^ prim2;
-                            case nuint prim2: return prim1 ^ prim2;
-                            case char prim2: return prim1 ^ prim2;
-                        }
-                        break;
-                    case sbyte prim1:
-                        switch (arg2)
-                        {
-                            case byte prim2: return prim1 ^ prim2;
-                            case sbyte prim2: return prim1 ^ prim2;
-                            case short prim2: return prim1 ^ prim2;
-                            case ushort prim2: return prim1 ^ prim2;
-                            case int prim2: return prim1 ^ prim2;
-                            case uint prim2: return prim1 ^ prim2;
-                            case long prim2: return prim1 ^ prim2;
-                            case nint prim2: return prim1 ^ prim2;
-                            case char prim2: return prim1 ^ prim2;
-                        }
-                        break;
-                    case short prim1:
-                        switch (arg2)
-                        {
-                            case byte prim2: return prim1 ^ prim2;
-                            case sbyte prim2: return prim1 ^ prim2;
-                            case short prim2: return prim1 ^ prim2;
-                            case ushort prim2: return prim1 ^ prim2;
-                            case int prim2: return prim1 ^ prim2;
-                            case uint prim2: return prim1 ^ prim2;
-                            case long prim2: return prim1 ^ prim2;
-                            case nint prim2: return prim1 ^ prim2;
-                            case char prim2: return prim1 ^ prim2;
-                        }
-                        break;
-                    case ushort prim1:
-                        switch (arg2)
-                        {
-                            case byte prim2: return prim1 ^ prim2;
-                            case sbyte prim2: return prim1 ^ prim2;
-                            case short prim2: return prim1 ^ prim2;
-                            case ushort prim2: return prim1 ^ prim2;
-                            case int prim2: return prim1 ^ prim2;
-                            case uint prim2: return prim1 ^ prim2;
-                            case long prim2: return prim1 ^ prim2;
-                            case ulong prim2: return prim1 ^ prim2;
-                            case nint prim2: return prim1 ^ prim2;
-                            case nuint prim2: return prim1 ^ prim2;
-                            case char prim2: return prim1 ^ prim2;
-                        }
-                        break;
-                    case int prim1:
-                        switch (arg2)
-                        {
-                            case byte prim2: return prim1 ^ prim2;
-                            case sbyte prim2: return prim1 ^ prim2;
-                            case short prim2: return prim1 ^ prim2;
-                            case ushort prim2: return prim1 ^ prim2;
-                            case int prim2: return prim1 ^ prim2;
-                            case uint prim2: return prim1 ^ prim2;
-                            case long prim2: return prim1 ^ prim2;
-                            case nint prim2: return prim1 ^ prim2;
-                            case char prim2: return prim1 ^ prim2;
-                        }
-                        break;
-                    case uint prim1:
-                        switch (arg2)
-                        {
-                            case byte prim2: return prim1 ^ prim2;
-                            case sbyte prim2: return prim1 ^ prim2;
-                            case short prim2: return prim1 ^ prim2;
-                            case ushort prim2: return prim1 ^ prim2;
-                            case int prim2: return prim1 ^ prim2;
-                            case uint prim2: return prim1 ^ prim2;
-                            case long prim2: return prim1 ^ prim2;
-                            case ulong prim2: return prim1 ^ prim2;
-                            case nint prim2: return prim1 ^ prim2;
-                            case nuint prim2: return prim1 ^ prim2;
-                            case char prim2: return prim1 ^ prim2;
-                        }
-                        break;
-                    case long prim1:
-                        switch (arg2)
-                        {
-                            case byte prim2: return prim1 ^ prim2;
-                            case sbyte prim2: return prim1 ^ prim2;
-                            case short prim2: return prim1 ^ prim2;
-                            case ushort prim2: return prim1 ^ prim2;
-                            case int prim2: return prim1 ^ prim2;
-                            case uint prim2: return prim1 ^ prim2;
-                            case long prim2: return prim1 ^ prim2;
-                            case nint prim2: return prim1 ^ prim2;
-                            case char prim2: return prim1 ^ prim2;
-                        }
-                        break;
-                    case ulong prim1:
-                        switch (arg2)
-                        {
-                            case byte prim2: return prim1 ^ prim2;
-                            case ushort prim2: return prim1 ^ prim2;
-                            case uint prim2: return prim1 ^ prim2;
-                            case ulong prim2: return prim1 ^ prim2;
-                            case nuint prim2: return prim1 ^ prim2;
-                            case char prim2: return prim1 ^ prim2;
-                        }
-                        break;
-                    case nint prim1:
-                        switch (arg2)
-                        {
-                            case byte prim2: return prim1 ^ prim2;
-                            case sbyte prim2: return prim1 ^ prim2;
-                            case short prim2: return prim1 ^ prim2;
-                            case ushort prim2: return prim1 ^ prim2;
-                            case int prim2: return prim1 ^ prim2;
-                            case uint prim2: return prim1 ^ prim2;
-                            case long prim2: return prim1 ^ prim2;
-                            case nint prim2: return prim1 ^ prim2;
-                            case char prim2: return prim1 ^ prim2;
-                        }
-                        break;
-                    case nuint prim1:
-                        switch (arg2)
-                        {
-                            case byte prim2: return prim1 ^ prim2;
-                            case ushort prim2: return prim1 ^ prim2;
-                            case uint prim2: return prim1 ^ prim2;
-                            case ulong prim2: return prim1 ^ prim2;
-                            case nuint prim2: return prim1 ^ prim2;
-                            case char prim2: return prim1 ^ prim2;
-                        }
-                        break;
-                    case char prim1:
-                        switch (arg2)
-                        {
-                            case byte prim2: return prim1 ^ prim2;
-                            case sbyte prim2: return prim1 ^ prim2;
-                            case short prim2: return prim1 ^ prim2;
-                            case ushort prim2: return prim1 ^ prim2;
-                            case int prim2: return prim1 ^ prim2;
-                            case uint prim2: return prim1 ^ prim2;
-                            case long prim2: return prim1 ^ prim2;
-                            case ulong prim2: return prim1 ^ prim2;
-                            case nint prim2: return prim1 ^ prim2;
-                            case nuint prim2: return prim1 ^ prim2;
-                            case char prim2: return prim1 ^ prim2;
-                        }
-                        break;
-                    // Floats and Doubles treat ^ as a power operator.
-                    case float prim1:
-                        switch (arg2)
-                        {
-                            case byte prim2: return (float)Math.Pow(prim1, prim2);
-                            case sbyte prim2: return (float)Math.Pow(prim1, prim2);
-                            case short prim2: return (float)Math.Pow(prim1, prim2);
-                            case ushort prim2: return (float)Math.Pow(prim1, prim2);
-                            case int prim2: return (float)Math.Pow(prim1, prim2);
-                            case uint prim2: return (float)Math.Pow(prim1, prim2);
-                            case long prim2: return (float)Math.Pow(prim1, prim2);
-                            case ulong prim2: return (float)Math.Pow(prim1, prim2);
-                            case nint prim2: return (float)Math.Pow(prim1, prim2);
-                            case nuint prim2: return (float)Math.Pow(prim1, prim2);
-                            case char prim2: return (float)Math.Pow(prim1, prim2); 
-                        }
-                        break;
-                    case double prim1:
-                        switch (arg2)
-                        {
-                            case byte prim2: return Math.Pow(prim1, prim2);
-                            case sbyte prim2: return Math.Pow(prim1, prim2);
-                            case short prim2: return Math.Pow(prim1, prim2);
-                            case ushort prim2: return Math.Pow(prim1, prim2);
-                            case int prim2: return Math.Pow(prim1, prim2);
-                            case uint prim2: return Math.Pow(prim1, prim2);
-                            case long prim2: return Math.Pow(prim1, prim2);
-                            case ulong prim2: return Math.Pow(prim1, prim2);
-                            case nint prim2: return Math.Pow(prim1, prim2);
-                            case nuint prim2: return Math.Pow(prim1, prim2);
-                            case char prim2: return Math.Pow(prim1, prim2);
-                        }
-                        break;
-                }
-
-                throw new ArgumentException($"Cannot apply operator ^ to types {arg1Type.Name} and {arg2Type.Name}");
-            }
-
-            return arg1Type.InvokeStaticMethod("op_ExclusiveOr", arg1, arg2);
-        }
+        public static object PerformPower(object arg1, object arg2) =>
+            Math.Pow(Convert.ToDouble(arg1), Convert.ToDouble(arg2));
 
         public static object PerformAnd(object arg1, object arg2)
         {
