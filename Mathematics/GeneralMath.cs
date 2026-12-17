@@ -17,6 +17,52 @@ namespace BGC.Mathematics
         public const float fRad2Deg = 180f / fPI;
 
         /// <summary>
+        /// Bitwise exclusive-or. Scripts call this as GeneralMath.Xor(a, b), because the script
+        /// operator ^ means "raised to the power of".
+        /// </summary>
+        public static int Xor(int a, int b) => a ^ b;
+
+        /// <summary>
+        /// Bitwise exclusive-or. Like C#, the smaller integer types produce an int.
+        /// </summary>
+        public static int Xor(byte a, byte b) => a ^ b;
+
+        /// <summary>
+        /// Bitwise exclusive-or. Like C#, the smaller integer types produce an int.
+        /// </summary>
+        public static int Xor(sbyte a, sbyte b) => a ^ b;
+
+        /// <summary>
+        /// Bitwise exclusive-or. Like C#, the smaller integer types produce an int.
+        /// </summary>
+        public static int Xor(short a, short b) => a ^ b;
+
+        /// <summary>
+        /// Bitwise exclusive-or. Like C#, the smaller integer types produce an int.
+        /// </summary>
+        public static int Xor(ushort a, ushort b) => a ^ b;
+
+        /// <summary>
+        /// Bitwise exclusive-or.
+        /// </summary>
+        public static uint Xor(uint a, uint b) => a ^ b;
+
+        /// <summary>
+        /// Bitwise exclusive-or.
+        /// </summary>
+        public static long Xor(long a, long b) => a ^ b;
+
+        /// <summary>
+        /// Bitwise exclusive-or.
+        /// </summary>
+        public static ulong Xor(ulong a, ulong b) => a ^ b;
+
+        /// <summary>
+        /// Logical exclusive-or: true when exactly one of the arguments is true.
+        /// </summary>
+        public static bool Xor(bool a, bool b) => a ^ b;
+
+        /// <summary>
         /// x mod m
         /// </summary>
         /// <param name="x"></param>

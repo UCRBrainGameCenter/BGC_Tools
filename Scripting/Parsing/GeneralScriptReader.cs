@@ -660,9 +660,9 @@ namespace BGC.Scripting
                 case '^':
                     if (ConsumeIfNext('='))
                     {
-                        return new OperatorToken(line, column - 2, Operator.BitwiseXOrEquals);
+                        return new OperatorToken(line, column - 2, Operator.PowerEquals);
                     }
-                    return new OperatorToken(line, column - 1, Operator.BitwiseXOr);
+                    return new OperatorToken(line, column - 1, Operator.Power);
 
                 case '~':
                     return new OperatorToken(line, column - 1, Operator.BitwiseComplement);

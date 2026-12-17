@@ -195,7 +195,7 @@ namespace BGC.Scripting
 
                 case Operator.BitwiseAnd:
                 case Operator.BitwiseOr:
-                case Operator.BitwiseXOr:
+                case Operator.Power:
 
                 case Operator.BitwiseComplement:
                 case Operator.BitwiseLeftShift:
@@ -203,7 +203,7 @@ namespace BGC.Scripting
 
                 case Operator.AndEquals:
                 case Operator.OrEquals:
-                case Operator.BitwiseXOrEquals:
+                case Operator.PowerEquals:
                 case Operator.BitwiseLeftShiftEquals:
                 case Operator.BitwiseRightShiftEquals:
 
@@ -594,6 +594,7 @@ namespace BGC.Scripting
         {
             ReduceMemberAccessAndIndexing(units);
             ReducePostFixes(units);
+            ReducePower(units);
             ReducePreOperator(Operator.Negate, units);
             ReducePreOperator(Operator.BitwiseComplement, units);
             ReducePreFixes(units);
@@ -621,7 +622,6 @@ namespace BGC.Scripting
 
             ReduceBinaryOperator(Operator.BitwiseAnd, units);
             ReduceBinaryOperator(Operator.BitwiseOr, units);
-            ReduceBinaryOperator(Operator.BitwiseXOr, units);
 
             ReduceBinaryOperator(Operator.And, units);
             ReduceBinaryOperator(Operator.Or, units);
@@ -814,6 +814,152 @@ namespace BGC.Scripting
             }
         }
 
+        /// <summary>
+        /// Reduces the power operator (^) following the conventions of written mathematics:
+        /// it binds tighter than multiplication, division, and a leading minus sign, and a chain
+        /// of powers groups from the right.
+        ///   a * b^c  is  a * (b^c)
+        ///   -a^b     is  -(a^b)
+        ///   a^-b     is  a^(-b)
+        ///   a^b^c    is  a^(b^c)
+        /// A cast or a prefix ++/-- written directly in front of the base applies to the base
+        /// alone, as it does everywhere else: (int)a^b is ((int)a)^b.
+        /// </summary>
+        private static void ReducePower(List<ParsingUnit> units)
+        {
+            //Scan from the right so that chained powers group from the right
+            for (int i = units.Count - 1; i >= 0; i--)
+            {
+                if (units[i].OperatorType != Operator.Power)
+                {
+                    continue;
+                }
+
+                if (i == 0)
+                {
+                    throw new ScriptParsingException(
+                        source: units[i].FirstToken,
+                        message: $"Expression began with a {units[i].OperatorType} operator: {units[i].FirstToken}");
+                }
+
+                if (i == units.Count - 1)
+                {
+                    throw new ScriptParsingException(
+                        source: units[i].FirstToken,
+                        message: $"Expression ended with a {units[i].OperatorType} operator: {units[i].FirstToken}");
+                }
+
+                if (units[i - 1].AsValueGetter == null)
+                {
+                    throw new ScriptParsingException(
+                        source: units[i - 1].FirstToken,
+                        message: $"Unexpected token before {units[i].OperatorType} operator: {units[i - 1].FirstToken}");
+                }
+
+                OperatorToken operatorToken = (units[i].FirstToken as OperatorToken)!;
+
+                //The exponent may carry its own sign or other prefix operators, as in 2^-1.
+                //Apply them from the operand outward so that they keep their written nesting.
+                int exponentEnd = i + 1;
+                while (exponentEnd < units.Count - 1 && IsPrefixOperatorUnit(units[exponentEnd]))
+                {
+                    exponentEnd++;
+                }
+
+                if (units[exponentEnd].AsValueGetter == null)
+                {
+                    throw new ScriptParsingException(
+                        source: units[exponentEnd].FirstToken,
+                        message: $"Unexpected token after {units[i].OperatorType} operator: {units[exponentEnd].FirstToken}");
+                }
+
+                while (exponentEnd > i + 1)
+                {
+                    units[exponentEnd - 1] = ApplyPrefixOperator(units[exponentEnd - 1], units[exponentEnd]);
+                    units.RemoveAt(exponentEnd);
+                    exponentEnd--;
+                }
+
+                //A prefix increment or decrement, or a cast, written directly in front of the base
+                //applies to the base alone
+                while (i > 1 &&
+                    (IsCastUnit(units[i - 2]) ||
+                    (IsIncrementOrDecrementUnit(units[i - 2]) && units[i - 1].AsValue != null)))
+                {
+                    units[i - 2] = ApplyPrefixOperator(units[i - 2], units[i - 1]);
+                    units.RemoveAt(i - 1);
+                    i--;
+                }
+
+                //Replace the base, the operator, and the exponent with the result
+                units[i - 1] = new ParsedValuedUnit(
+                    value: BinaryNumericalOperation.CreateBinaryNumericalOperation(
+                        arg1: units[i - 1].AsValueGetter!,
+                        arg2: units[i + 1].AsValueGetter!,
+                        operatorToken: operatorToken),
+                    firstToken: units[i - 1].FirstToken);
+                units.RemoveRange(i, 2);
+
+                i--;
+            }
+        }
+
+        private static ParsingUnit ApplyPrefixOperator(ParsingUnit prefix, ParsingUnit operand)
+        {
+            if (prefix is TokenUnit tokenUnit && tokenUnit.token is CastingOperationToken castingToken)
+            {
+                return new ParsedValuedUnit(
+                    value: CastOperation.CreateCastOperation(
+                        arg: operand.AsValueGetter!,
+                        castingOperationToken: castingToken),
+                    firstToken: prefix.FirstToken);
+            }
+
+            OperatorToken operatorToken = (prefix.FirstToken as OperatorToken)!;
+
+            switch (prefix.OperatorType)
+            {
+                case Operator.Negate:
+                case Operator.BitwiseComplement:
+                    return new ParsedValuedUnit(
+                        value: UnaryOperation.CreateUnaryOperation(
+                            arg: operand.AsValueGetter!,
+                            source: operatorToken),
+                        firstToken: prefix.FirstToken);
+
+                case Operator.Increment:
+                case Operator.Decrement:
+                    if (operand.AsValue == null)
+                    {
+                        throw new ScriptParsingException(
+                            source: prefix.FirstToken,
+                            message: $"Operator {prefix.OperatorType} can only be attached to a modifiable value: {prefix.FirstToken}");
+                    }
+
+                    return new ParsedValuedUnit(
+                        value: new UnaryValueOperation(
+                            arg: operand.AsValue!,
+                            operatorToken: operatorToken,
+                            prefix: true),
+                        firstToken: prefix.FirstToken);
+
+                default:
+                    throw new ArgumentException($"Unexpected Operator: {prefix.OperatorType}");
+            }
+        }
+
+        private static bool IsCastUnit(ParsingUnit unit) =>
+            unit is TokenUnit tokenUnit && tokenUnit.token is CastingOperationToken;
+
+        private static bool IsIncrementOrDecrementUnit(ParsingUnit unit) =>
+            unit.OperatorType == Operator.Increment || unit.OperatorType == Operator.Decrement;
+
+        private static bool IsPrefixOperatorUnit(ParsingUnit unit) =>
+            unit.OperatorType == Operator.Negate ||
+            unit.OperatorType == Operator.BitwiseComplement ||
+            IsIncrementOrDecrementUnit(unit) ||
+            IsCastUnit(unit);
+
         private static void ReduceCastingOperators(
             List<ParsingUnit> units)
         {
@@ -910,7 +1056,6 @@ namespace BGC.Scripting
                             case Operator.Modulo:
                             case Operator.BitwiseAnd:
                             case Operator.BitwiseOr:
-                            case Operator.BitwiseXOr:
                             case Operator.BitwiseLeftShift:
                             case Operator.BitwiseRightShift:
                                 if ((arg1Type == typeof(string) ||
@@ -1057,7 +1202,7 @@ namespace BGC.Scripting
                     units[i].OperatorType == Operator.MinusEquals ||
                     units[i].OperatorType == Operator.TimesEquals ||
                     units[i].OperatorType == Operator.DivideEquals ||
-                    units[i].OperatorType == Operator.BitwiseXOrEquals ||
+                    units[i].OperatorType == Operator.PowerEquals ||
                     units[i].OperatorType == Operator.BitwiseLeftShiftEquals ||
                     units[i].OperatorType == Operator.BitwiseRightShiftEquals ||
                     units[i].OperatorType == Operator.ModuloEquals ||
@@ -1120,7 +1265,7 @@ namespace BGC.Scripting
                         case Operator.TimesEquals:
                         case Operator.DivideEquals:
                         case Operator.ModuloEquals:
-                        case Operator.BitwiseXOrEquals:
+                        case Operator.PowerEquals:
                         case Operator.BitwiseLeftShiftEquals:
                         case Operator.BitwiseRightShiftEquals:
                             if (operatorToken.operatorType == Operator.PlusEquals &&

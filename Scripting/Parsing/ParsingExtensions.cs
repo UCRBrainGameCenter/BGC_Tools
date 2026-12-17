@@ -436,6 +436,12 @@ namespace BGC.Scripting
             valueType == typeof(byte) || valueType == typeof(sbyte) || valueType == typeof(short) || valueType == typeof(ushort) ||
             valueType == typeof(int) || valueType == typeof(uint) || valueType == typeof(long) || valueType == typeof(ulong);
 
+        /// <summary>
+        /// The types the power operator (^) accepts: every integral type, float, double, and decimal.
+        /// </summary>
+        public static bool IsPowerOperandType(this Type valueType) =>
+            valueType.IsIntegralType() || valueType == typeof(float) || valueType == typeof(double) || valueType == typeof(decimal);
+
         public static bool IsEnumCompatible(this Type valueType) =>
             valueType == typeof(byte) || valueType == typeof(sbyte) || valueType == typeof(short) || valueType == typeof(ushort) ||
             valueType == typeof(int) || valueType == typeof(char);

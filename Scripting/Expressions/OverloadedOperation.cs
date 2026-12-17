@@ -82,7 +82,6 @@ namespace BGC.Scripting
 
             Operator.BitwiseLeftShift => "op_LeftShift",
             Operator.BitwiseRightShift => "op_RightShift",
-            Operator.BitwiseXOr => "op_ExclusiveOr",
             Operator.BitwiseAnd => "op_BitwiseAnd",
             Operator.BitwiseOr => "op_BitwiseOr",
 

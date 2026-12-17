@@ -12,7 +12,7 @@
 
         BitwiseAnd,
         BitwiseOr,
-        BitwiseXOr,
+        Power,
 
         BitwiseComplement,
         BitwiseLeftShift,
@@ -46,7 +46,7 @@
         AndEquals,
         OrEquals,
 
-        BitwiseXOrEquals,
+        PowerEquals,
         BitwiseLeftShiftEquals,
         BitwiseRightShiftEquals,
 

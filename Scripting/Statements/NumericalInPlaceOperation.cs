@@ -22,6 +22,23 @@ namespace BGC.Scripting
             this.value = value;
             operatorType = operatorToken.operatorType;
 
+            if (operatorType == Operator.PowerEquals)
+            {
+                //A power is always a double, so it can only be stored back into a floating-point
+                //value. The exponent can be any number; it does not need to convert to the assignee's type.
+                if (assigneeType != typeof(double) && assigneeType != typeof(float))
+                {
+                    throw new ScriptParsingException(operatorToken, $"Operator ^= raises the assignee to a power, which produces a double. The assignee must be a double or float. Received {assigneeType.Name}.");
+                }
+
+                if (!valueType.IsPowerOperandType())
+                {
+                    throw new ScriptParsingException(operatorToken, $"Operator ^= requires a numeric exponent. Received {valueType.Name}.");
+                }
+
+                return;
+            }
+
             if (assigneeType.IsExtendedPrimitive() && valueType.IsExtendedPrimitive())
             {
                 if (!assigneeType.AssignableOrConvertableFromType(valueType))
@@ -43,7 +60,6 @@ namespace BGC.Scripting
 
                     case Operator.BitwiseLeftShiftEquals:
                     case Operator.BitwiseRightShiftEquals:
-                    case Operator.BitwiseXOrEquals:
                     case Operator.AndEquals:
                     case Operator.OrEquals:
                         if (!valueType.IsIntegralType())
@@ -71,7 +87,7 @@ namespace BGC.Scripting
                     case Operator.ModuloEquals:
                     case Operator.BitwiseLeftShiftEquals:
                     case Operator.BitwiseRightShiftEquals:
-                    case Operator.BitwiseXOrEquals:
+                    case Operator.PowerEquals:
                     case Operator.AndEquals:
                     case Operator.OrEquals:
                         isAllowed = false;
@@ -95,7 +111,6 @@ namespace BGC.Scripting
                     Operator.ModuloEquals => "op_Modulus",
                     Operator.BitwiseLeftShiftEquals => "op_LeftShift",
                     Operator.BitwiseRightShiftEquals => "op_RightShift",
-                    Operator.BitwiseXOrEquals => "op_ExclusiveOr",
                     Operator.AndEquals => "op_BitwiseAnd",
                     Operator.OrEquals => "op_BitwiseOr",
                     _ => null,
@@ -127,7 +142,7 @@ namespace BGC.Scripting
                 case Operator.ModuloEquals: return ExecuteModuloEquals(context);
                 case Operator.BitwiseLeftShiftEquals: return ExecuteBitwiseLeftShiftEquals(context);
                 case Operator.BitwiseRightShiftEquals: return ExecuteBitwiseRightShiftEquals(context);
-                case Operator.BitwiseXOrEquals: return ExecuteBitwiseXOrEquals(context);
+                case Operator.PowerEquals: return ExecutePowerEquals(context);
                 case Operator.AndEquals: return ExecuteAndEquals(context);
                 case Operator.OrEquals: return ExecuteOrEquals(context);
                 default: throw new ArgumentException($"Unexpected Operator {operatorType}");
@@ -2555,370 +2570,21 @@ namespace BGC.Scripting
             return FlowState.Nominal;
         }
 
-        public FlowState ExecuteBitwiseXOrEquals(ScopeRuntimeContext context)
+        public FlowState ExecutePowerEquals(ScopeRuntimeContext context)
         {
             object assigneeValue = assignee.GetAs<object>(context)!;
             object modValue = value.GetAs<object>(context)!;
-            Type modValueType = modValue.GetType();
 
-            if (assigneeType.IsExtendedPrimitive() && modValueType.IsExtendedPrimitive())
+            double result = Math.Pow(Convert.ToDouble(assigneeValue), Convert.ToDouble(modValue));
+
+            if (assigneeType == typeof(float))
             {
-                bool isConvErr = false;
-                switch (assigneeValue)
-                {
-                    case bool prim1:
-                        switch (modValue)
-                        {
-                            case bool prim2: prim1 ^= prim2; break;
-                            case byte prim2: isConvErr = true; break;
-                            case sbyte prim2: isConvErr = true; break;
-                            case short prim2: isConvErr = true; break;
-                            case ushort prim2: isConvErr = true; break;
-                            case int prim2: isConvErr = true; break;
-                            case uint prim2: isConvErr = true; break;
-                            case long prim2: isConvErr = true; break;
-                            case ulong prim2: isConvErr = true; break;
-                            case nint prim2: isConvErr = true; break;
-                            case nuint prim2: isConvErr = true; break;
-                            case char prim2: isConvErr = true; break;
-                            case decimal prim2: isConvErr = true; break;
-                            case float prim2: isConvErr = true; break;
-                            case double prim2: isConvErr = true; break;
-                        }
-                        if (!isConvErr)
-                        {
-                            assigneeValue = prim1;
-                        }
-                        break;
-                    case byte prim1:
-                        switch (modValue)
-                        {
-                            case bool prim2: isConvErr = true; break;
-                            case byte prim2: prim1 ^= prim2; break;
-                            case sbyte prim2: isConvErr = true; break;
-                            case short prim2: isConvErr = true; break;
-                            case ushort prim2: isConvErr = true; break;
-                            case int prim2: isConvErr = true; break;
-                            case uint prim2: isConvErr = true; break;
-                            case long prim2: isConvErr = true; break;
-                            case ulong prim2: isConvErr = true; break;
-                            case nint prim2: isConvErr = true; break;
-                            case nuint prim2: isConvErr = true; break;
-                            case char prim2: isConvErr = true; break;
-                            case decimal prim2: isConvErr = true; break;
-                            case float prim2: isConvErr = true; break;
-                            case double prim2: isConvErr = true; break;
-                        }
-                        if (!isConvErr)
-                        {
-                            assigneeValue = prim1;
-                        }
-                        break;
-                    case sbyte prim1:
-                        switch (modValue)
-                        {
-                            case bool prim2: isConvErr = true; break;
-                            case byte prim2: isConvErr = true; break;
-                            case sbyte prim2: prim1 ^= prim2; break;
-                            case short prim2: isConvErr = true; break;
-                            case ushort prim2: isConvErr = true; break;
-                            case int prim2: isConvErr = true; break;
-                            case uint prim2: isConvErr = true; break;
-                            case long prim2: isConvErr = true; break;
-                            case ulong prim2: isConvErr = true; break;
-                            case nint prim2: isConvErr = true; break;
-                            case nuint prim2: isConvErr = true; break;
-                            case char prim2: isConvErr = true; break;
-                            case decimal prim2: isConvErr = true; break;
-                            case float prim2: isConvErr = true; break;
-                            case double prim2: isConvErr = true; break;
-                        }
-                        if (!isConvErr)
-                        {
-                            assigneeValue = prim1;
-                        }
-                        break;
-                    case short prim1:
-                        switch (modValue)
-                        {
-                            case bool prim2: isConvErr = true; break;
-                            case byte prim2: prim1 ^= prim2; break;
-                            case sbyte prim2: prim1 ^= prim2; break;
-                            case short prim2: prim1 ^= prim2; break;
-                            case ushort prim2: isConvErr = true; break;
-                            case int prim2: isConvErr = true; break;
-                            case uint prim2: isConvErr = true; break;
-                            case long prim2: isConvErr = true; break;
-                            case ulong prim2: isConvErr = true; break;
-                            case nint prim2: isConvErr = true; break;
-                            case nuint prim2: isConvErr = true; break;
-                            case char prim2: isConvErr = true; break;
-                            case decimal prim2: isConvErr = true; break;
-                            case float prim2: isConvErr = true; break;
-                            case double prim2: isConvErr = true; break;
-                        }
-                        if (!isConvErr)
-                        {
-                            assigneeValue = prim1;
-                        }
-                        break;
-                    case ushort prim1:
-                        switch (modValue)
-                        {
-                            case bool prim2: isConvErr = true; break;
-                            case byte prim2: prim1 ^= prim2; break;
-                            case sbyte prim2: isConvErr = true; break;
-                            case short prim2: isConvErr = true; break;
-                            case ushort prim2: prim1 ^= prim2; break;
-                            case int prim2: isConvErr = true; break;
-                            case uint prim2: isConvErr = true; break;
-                            case long prim2: isConvErr = true; break;
-                            case ulong prim2: isConvErr = true; break;
-                            case nint prim2: isConvErr = true; break;
-                            case nuint prim2: isConvErr = true; break;
-                            case char prim2: prim1 ^= prim2; break;
-                            case decimal prim2: isConvErr = true; break;
-                            case float prim2: isConvErr = true; break;
-                            case double prim2: isConvErr = true; break;
-                        }
-                        if (!isConvErr)
-                        {
-                            assigneeValue = prim1;
-                        }
-                        break;
-                    case int prim1:
-                        switch (modValue)
-                        {
-                            case bool prim2: isConvErr = true; break;
-                            case byte prim2: prim1 ^= prim2; break;
-                            case sbyte prim2: prim1 ^= prim2; break;
-                            case short prim2: prim1 ^= prim2; break;
-                            case ushort prim2: prim1 ^= prim2; break;
-                            case int prim2: prim1 ^= prim2; break;
-                            case uint prim2: isConvErr = true; break;
-                            case long prim2: isConvErr = true; break;
-                            case ulong prim2: isConvErr = true; break;
-                            case nint prim2: isConvErr = true; break;
-                            case nuint prim2: isConvErr = true; break;
-                            case char prim2: prim1 ^= prim2; break;
-                            case decimal prim2: isConvErr = true; break;
-                            case float prim2: isConvErr = true; break;
-                            case double prim2: isConvErr = true; break;
-                        }
-                        if (!isConvErr)
-                        {
-                            assigneeValue = prim1;
-                        }
-                        break;
-                    case uint prim1:
-                        switch (modValue)
-                        {
-                            case bool prim2: isConvErr = true; break;
-                            case byte prim2: prim1 ^= prim2; break;
-                            case sbyte prim2: isConvErr = true; break;
-                            case short prim2: isConvErr = true; break;
-                            case ushort prim2: prim1 ^= prim2; break;
-                            case int prim2: isConvErr = true; break;
-                            case uint prim2: isConvErr = true; break;
-                            case long prim2: isConvErr = true; break;
-                            case ulong prim2: isConvErr = true; break;
-                            case nint prim2: isConvErr = true; break;
-                            case nuint prim2: isConvErr = true; break;
-                            case char prim2: prim1 ^= prim2; break;
-                            case decimal prim2: isConvErr = true; break;
-                            case float prim2: isConvErr = true; break;
-                            case double prim2: isConvErr = true; break;
-                        }
-                        if (!isConvErr)
-                        {
-                            assigneeValue = prim1;
-                        }
-                        break;
-                    case long prim1:
-                        switch (modValue)
-                        {
-                            case bool prim2: isConvErr = true; break;
-                            case byte prim2: prim1 ^= prim2; break;
-                            case sbyte prim2: prim1 ^= prim2; break;
-                            case short prim2: prim1 ^= prim2; break;
-                            case ushort prim2: prim1 ^= prim2; break;
-                            case int prim2: prim1 ^= prim2; break;
-                            case uint prim2: isConvErr = true; break;
-                            case long prim2: isConvErr = true; break;
-                            case ulong prim2: isConvErr = true; break;
-                            case nint prim2: isConvErr = true; break;
-                            case nuint prim2: isConvErr = true; break;
-                            case char prim2: prim1 ^= prim2; break;
-                            case decimal prim2: isConvErr = true; break;
-                            case float prim2: isConvErr = true; break;
-                            case double prim2: isConvErr = true; break;
-                        }
-                        if (!isConvErr)
-                        {
-                            assigneeValue = prim1;
-                        }
-                        break;
-                    case ulong prim1:
-                        switch (modValue)
-                        {
-                            case bool prim2: isConvErr = true; break;
-                            case byte prim2: prim1 ^= prim2; break;
-                            case sbyte prim2: isConvErr = true; break;
-                            case short prim2: isConvErr = true; break;
-                            case ushort prim2: prim1 ^= prim2; break;
-                            case int prim2: isConvErr = true; break;
-                            case uint prim2: isConvErr = true; break;
-                            case long prim2: isConvErr = true; break;
-                            case ulong prim2: isConvErr = true; break;
-                            case nint prim2: isConvErr = true; break;
-                            case nuint prim2: isConvErr = true; break;
-                            case char prim2: prim1 ^= prim2; break;
-                            case decimal prim2: isConvErr = true; break;
-                            case float prim2: isConvErr = true; break;
-                            case double prim2: isConvErr = true; break;
-                        }
-                        if (!isConvErr)
-                        {
-                            assigneeValue = prim1;
-                        }
-                        break;
-                    case nint prim1:
-                        switch (modValue)
-                        {
-                            case bool prim2: isConvErr = true; break;
-                            case byte prim2: prim1 ^= prim2; break;
-                            case sbyte prim2: prim1 ^= prim2; break;
-                            case short prim2: prim1 ^= prim2; break;
-                            case ushort prim2: prim1 ^= prim2; break;
-                            case int prim2: prim1 ^= prim2; break;
-                            case uint prim2: isConvErr = true; break;
-                            case long prim2: isConvErr = true; break;
-                            case ulong prim2: isConvErr = true; break;
-                            case nint prim2: isConvErr = true; break;
-                            case nuint prim2: isConvErr = true; break;
-                            case char prim2: prim1 ^= prim2; break;
-                            case decimal prim2: isConvErr = true; break;
-                            case float prim2: isConvErr = true; break;
-                            case double prim2: isConvErr = true; break;
-                        }
-                        if (!isConvErr)
-                        {
-                            assigneeValue = prim1;
-                        }
-                        break;
-                    case nuint prim1:
-                        switch (modValue)
-                        {
-                            case bool prim2: isConvErr = true; break;
-                            case byte prim2: prim1 ^= prim2; break;
-                            case sbyte prim2: isConvErr = true; break;
-                            case short prim2: isConvErr = true; break;
-                            case ushort prim2: prim1 ^= prim2; break;
-                            case int prim2: isConvErr = true; break;
-                            case uint prim2: isConvErr = true; break;
-                            case long prim2: isConvErr = true; break;
-                            case ulong prim2: isConvErr = true; break;
-                            case nint prim2: isConvErr = true; break;
-                            case nuint prim2: isConvErr = true; break;
-                            case char prim2: prim1 ^= prim2; break;
-                            case decimal prim2: isConvErr = true; break;
-                            case float prim2: isConvErr = true; break;
-                            case double prim2: isConvErr = true; break;
-                        }
-                        if (!isConvErr)
-                        {
-                            assigneeValue = prim1;
-                        }
-                        break;
-                    case char prim1:
-                        switch (modValue)
-                        {
-                            case bool prim2: isConvErr = true; break;
-                            case byte prim2: isConvErr = true; break;
-                            case sbyte prim2: isConvErr = true; break;
-                            case short prim2: isConvErr = true; break;
-                            case ushort prim2: isConvErr = true; break;
-                            case int prim2: isConvErr = true; break;
-                            case uint prim2: isConvErr = true; break;
-                            case long prim2: isConvErr = true; break;
-                            case ulong prim2: isConvErr = true; break;
-                            case nint prim2: isConvErr = true; break;
-                            case nuint prim2: isConvErr = true; break;
-                            case char prim2: prim1 ^= prim2; break;
-                            case decimal prim2: isConvErr = true; break;
-                            case float prim2: isConvErr = true; break;
-                            case double prim2: isConvErr = true; break;
-                        }
-                        if (!isConvErr)
-                        {
-                            assigneeValue = prim1;
-                        }
-                        break;
-                    // Floats and Doubles treat ^ as a power operator.
-                    case float prim1:
-                        switch (modValue)
-                        {
-                            case bool prim2: isConvErr = true; break;
-                            case byte prim2: prim1 = (float)Math.Pow(prim1, prim2); break;
-                            case sbyte prim2: prim1 = (float)Math.Pow(prim1, prim2); break;
-                            case short prim2: prim1 = (float)Math.Pow(prim1, prim2); break;
-                            case ushort prim2: prim1 = (float)Math.Pow(prim1, prim2); break;
-                            case int prim2: prim1 = (float)Math.Pow(prim1, prim2); break;
-                            case uint prim2: prim1 = (float)Math.Pow(prim1, prim2); break;
-                            case long prim2: prim1 = (float)Math.Pow(prim1, prim2); break;
-                            case ulong prim2: prim1 = (float)Math.Pow(prim1, prim2); break;
-                            case nint prim2: prim1 = (float)Math.Pow(prim1, prim2); break;
-                            case nuint prim2: prim1 = (float)Math.Pow(prim1, prim2); break;
-                            case char prim2: prim1 = (float)Math.Pow(prim1, prim2); break;
-                        }
-                        if (!isConvErr)
-                        {
-                            assigneeValue = prim1;
-                        }
-                        break;
-                    case double prim1:
-                        switch (modValue)
-                        {
-                            case bool prim2: isConvErr = true; break;
-                            case byte prim2: prim1 = Math.Pow(prim1, prim2); break;
-                            case sbyte prim2: prim1 = Math.Pow(prim1, prim2); break;
-                            case short prim2: prim1 = Math.Pow(prim1, prim2); break;
-                            case ushort prim2: prim1 = Math.Pow(prim1, prim2); break;
-                            case int prim2: prim1 = Math.Pow(prim1, prim2); break;
-                            case uint prim2: prim1 = Math.Pow(prim1, prim2); break;
-                            case long prim2: prim1 = Math.Pow(prim1, prim2); break;
-                            case ulong prim2: prim1 = Math.Pow(prim1, prim2); break;
-                            case nint prim2: prim1 = Math.Pow(prim1, prim2); break;
-                            case nuint prim2: prim1 = Math.Pow(prim1, prim2); break;
-                            case char prim2: prim1 = Math.Pow(prim1, prim2); break;
-                        }
-                        if (!isConvErr)
-                        {
-                            assigneeValue = prim1;
-                        }
-                        break;
-
-                    default:
-                        isConvErr = true;
-                        break;
-                }
-
-                if (isConvErr)
-                {
-                    throw new ArgumentException($"Cannot apply operator ^= to types {assigneeValue.GetType().Name} and {modValue.GetType().Name}");
-                }
+                assignee.Set(context, (float)result);
             }
             else
             {
-                object newAssigneeValue = assigneeValue.GetType().InvokeStaticMethod("op_ExclusiveOr", assigneeValue, modValue);
-                if (assigneeValue.GetType() != newAssigneeValue.GetType())
-                {
-                    throw new ArgumentException($"Result of {operatorType} had wrong type. Expected {assigneeValue.GetType().Name}, but got {newAssigneeValue.GetType().Name}");
-                }
-                assigneeValue = newAssigneeValue;
+                assignee.Set(context, result);
             }
-
-            assignee.Set(context, assigneeValue);
 
             return FlowState.Nominal;
         }

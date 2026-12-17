@@ -1997,6 +1997,7 @@ namespace BGC.Tests
                 return new IHaveOverloadedOperators(a.val >> b);
             }
 
+            //The script language's ^ is a power operator and must never dispatch to these
             public static IHaveOverloadedOperators operator ^(IHaveOverloadedOperators a, int b)
             {
                 return new IHaveOverloadedOperators(a.val ^ b);
@@ -2284,28 +2285,6 @@ namespace BGC.Tests
 	                tests.Add(testInt == 65535);
 	                tests.Add(testValue.val == testInt);
 
-	                testInt ^= 32768;
-	                testValue ^= 32768;
-	                tests.Add(testValue.val == 32767);
-	                tests.Add(testInt == 32767);
-	                tests.Add(testValue.val == testInt);
-	
-	                int testInt5 = 5;
-	                IHaveOverloadedOperators testValue5 = new IHaveOverloadedOperators(testInt5);
-	                testValue ^= testValue5;
-	                testInt ^= testInt5;
-	                tests.Add(testValue.val == 32762);
-	                tests.Add(testInt == 32762);
-	                tests.Add(testValue.val == testInt);
-                }
-
-                {
-	                IHaveOverloadedOperators testValue = new IHaveOverloadedOperators(65535);
-	                int testInt = 65535;
-	                tests.Add(testValue.val == 65535);
-	                tests.Add(testInt == 65535);
-	                tests.Add(testValue.val == testInt);
-
 	                testInt &= 32772;
 	                testValue &= 32772;
 	                tests.Add(testValue.val == 32772);
@@ -2582,28 +2561,6 @@ namespace BGC.Tests
 	                tests.Add(testInt == 65535);
 	                tests.Add(testValue.val == testInt);
 
-	                testInt = testInt ^ 32768;
-	                testValue = testValue ^ 32768;
-	                tests.Add(testValue.val == 32767);
-	                tests.Add(testInt == 32767);
-	                tests.Add(testValue.val == testInt);
-	
-	                int testInt5 = 5;
-	                IHaveOverloadedOperators testValue5 = new IHaveOverloadedOperators(testInt5);
-	                testValue = testValue ^ testValue5;
-	                testInt = testInt ^ testInt5;
-	                tests.Add(testValue.val == 32762);
-	                tests.Add(testInt == 32762);
-	                tests.Add(testValue.val == testInt);
-                }
-
-                {
-	                IHaveOverloadedOperators testValue = new IHaveOverloadedOperators(65535);
-	                int testInt = 65535;
-	                tests.Add(testValue.val == 65535);
-	                tests.Add(testInt == 65535);
-	                tests.Add(testValue.val == testInt);
-
 	                testInt = testInt & 32772;
 	                testValue = testValue & 32772;
 	                tests.Add(testValue.val == 32772);
@@ -2687,6 +2644,149 @@ namespace BGC.Tests
             }
 
             Debug.Log($"Ran {tests.Count} TestBinaryNumericalOperators tests");
+        }
+
+        /// <summary>
+        /// Runs the statements as the body of a script function returning double.
+        /// </summary>
+        private static double RunDoubleScript(string body)
+        {
+            string testScript = "double Run()\n{\n" + body + "\n}";
+
+            Script script = ScriptParser.LexAndParseScript(testScript,
+                new FunctionSignature(
+                    identifier: "Run",
+                    returnType: typeof(double)));
+
+            ScriptRuntimeContext context = script.PrepareScript(new GlobalRuntimeContext());
+
+            return script.ExecuteFunction<double>("Run", context);
+        }
+
+        /// <summary>
+        /// The two expressions deployed batteries use to set the starting value of a second
+        /// adaptive pass from the first pass's threshold. They were written when ^ was a power
+        /// operator that bound tighter than multiplication, and must keep that value.
+        /// </summary>
+        [Test]
+        public void TestPowerOperatorInDeployedBatteryScripts()
+        {
+            //Listen Battery - Gap In Noise: four 1.2x steps above the measured threshold
+            Assert.AreEqual(5.0 * Math.Pow(1.2, 4.0), RunDoubleScript("double GapThreshold = 5.0; return GapThreshold * 1.2^(4.0);"), 1e-12);
+            Assert.AreEqual(5.0 * 2.0736, RunDoubleScript("double GapThreshold = 5.0; return GapThreshold * 1.2^(4.0);"), 1e-12);
+
+            //Listen Battery - FM
+            Assert.AreEqual(3.0 * Math.Pow(2.0, 0.8), RunDoubleScript("double FMThreshold = 3.0; return FMThreshold * 2.0^(8.0/10.0);"), 1e-12);
+        }
+
+        [Test]
+        public void TestPowerOperatorOperandTypes()
+        {
+            //Every numeric pairing is a power, and the result is always a double
+            Assert.AreEqual(8.0, RunDoubleScript("return 2^3;"), 1e-12);
+            Assert.AreEqual(8.0, RunDoubleScript("return 2.0^3;"), 1e-12);
+            Assert.AreEqual(8.0, RunDoubleScript("return 2^3.0;"), 1e-12);
+            Assert.AreEqual(8.0, RunDoubleScript("return 2.0^3.0;"), 1e-12);
+            Assert.AreEqual(3.0, RunDoubleScript("return 9^0.5;"), 1e-12);
+            Assert.AreEqual(1024.0, RunDoubleScript("int a = 2; int b = 10; return a^b;"), 1e-12);
+            Assert.AreEqual(1024.0, RunDoubleScript("long a = 2; int b = 10; return a^b;"), 1e-12);
+            Assert.AreEqual(2.25, RunDoubleScript("double a = 1.5; int b = 2; return a^b;"), 1e-12);
+            Assert.AreEqual(Math.Pow(2.0, 1.5), RunDoubleScript("int a = 2; double b = 1.5; return a^b;"), 1e-12);
+
+            //Integer operands are not truncated back to an integer
+            Assert.AreEqual(0.5, RunDoubleScript("return 2^-1;"), 1e-12);
+            Assert.AreEqual(24.5, RunDoubleScript("return 7^2 / 2;"), 1e-12);
+        }
+
+        [Test]
+        public void TestPowerOperatorPrecedence()
+        {
+            //Tighter than multiplication, division, modulo, addition, and subtraction
+            Assert.AreEqual(18.0, RunDoubleScript("return 2 * 3^2;"), 1e-12);
+            Assert.AreEqual(12.0, RunDoubleScript("return 2^2 * 3;"), 1e-12);
+            Assert.AreEqual(2.0, RunDoubleScript("return 18 / 3^2;"), 1e-12);
+            Assert.AreEqual(3.0, RunDoubleScript("return 2^3 % 5;"), 1e-12);
+            Assert.AreEqual(9.0, RunDoubleScript("return 1 + 2^3;"), 1e-12);
+            Assert.AreEqual(-3.0, RunDoubleScript("return 1 - 2^2;"), 1e-12);
+            Assert.AreEqual(36.0, RunDoubleScript("return (2 * 3)^2;"), 1e-12);
+
+            //Chained powers group from the right, as in written mathematics
+            Assert.AreEqual(512.0, RunDoubleScript("return 2^3^2;"), 1e-12);
+            Assert.AreEqual(64.0, RunDoubleScript("return (2^3)^2;"), 1e-12);
+
+            //A leading minus applies to the whole power; a minus in the exponent applies to the exponent
+            Assert.AreEqual(-4.0, RunDoubleScript("double r = -2^2; return r;"), 1e-12);
+            Assert.AreEqual(4.0, RunDoubleScript("return (-2)^2;"), 1e-12);
+            Assert.AreEqual(-9.0, RunDoubleScript("double x = 3.0; double r = -x^2; return r;"), 1e-12);
+            Assert.AreEqual(0.25, RunDoubleScript("return 2^-2;"), 1e-12);
+            Assert.AreEqual(Math.Pow(2.0, -9.0), RunDoubleScript("return 2^-3^2;"), 1e-15);
+            Assert.AreEqual(5.0, RunDoubleScript("return 9 - 2^2;"), 1e-12);
+
+            //A cast directly in front of the base applies to the base alone
+            Assert.AreEqual(4.0, RunDoubleScript("double x = 2.7; return (int)x^2;"), 1e-12);
+            Assert.AreEqual(7.0, RunDoubleScript("double x = 2.7; return (int)(x^2);"), 1e-12);
+            Assert.AreEqual(-4.0, RunDoubleScript("double x = 2.7; double r = -(int)x^2; return r;"), 1e-12);
+            Assert.AreEqual(4.0, RunDoubleScript("double x = 2.9; return 2^(int)x;"), 1e-12);
+
+            //Prefix operators on the exponent keep their written nesting
+            Assert.AreEqual(0.25, RunDoubleScript("return 2^-(int)2.7;"), 1e-12);
+            Assert.AreEqual(4.0, RunDoubleScript("return 2^(int)(double)2;"), 1e-12);
+            Assert.AreEqual(0.125, RunDoubleScript("int i = 2; return 2^-++i;"), 1e-12);
+
+            //A prefix increment directly in front of the base applies to the base alone
+            Assert.AreEqual(9.0, RunDoubleScript("int i = 2; return ++i^2;"), 1e-12);
+            Assert.AreEqual(512.0, RunDoubleScript("int i = 2; return 2^++i^2;"), 1e-12);
+            Assert.AreEqual(4.0, RunDoubleScript("int i = 2; return i++^2;"), 1e-12);
+
+            //Function calls bind tighter than the power
+            Assert.AreEqual(9.0, RunDoubleScript("return Math.Floor(3.7)^2;"), 1e-12);
+            Assert.AreEqual(81.0, RunDoubleScript("return 3^Math.Floor(4.2);"), 1e-12);
+        }
+
+        [Test]
+        public void TestPowerEqualsOperator()
+        {
+            Assert.AreEqual(9.0, RunDoubleScript("double x = 3.0; x ^= 2; return x;"), 1e-12);
+            Assert.AreEqual(4.0, RunDoubleScript("double x = 16.0; x ^= 0.5; return x;"), 1e-12);
+            Assert.AreEqual(0.25, RunDoubleScript("double x = 2.0; x ^= -2; return x;"), 1e-12);
+
+            //The exponent does not need to convert to the assignee's type
+            Assert.AreEqual(8.0, RunDoubleScript("float x = 2; x ^= 3.0; return x;"), 1e-12);
+            Assert.AreEqual(8.0, RunDoubleScript("double x = 2; decimal y = 3; x ^= y; return x;"), 1e-12);
+            Assert.AreEqual(8.0, RunDoubleScript("float x = 2; x ^= 3; return x;"), 1e-12);
+
+            //The result is a double, so an integer cannot hold it
+            Assert.Throws<ScriptParsingException>(() => RunDoubleScript("int x = 3; x ^= 2; return x;"));
+        }
+
+        [Test]
+        public void TestPowerOperatorRejectsNonNumbers()
+        {
+            ClassRegistrar.TryRegisterClass(typeof(IHaveOverloadedOperators));
+
+            //^ is never exclusive-or
+            Assert.Throws<ScriptParsingException>(() => RunDoubleScript("bool a = true; bool b = false; bool c = a ^ b; return 0.0;"));
+            Assert.Throws<ScriptParsingException>(() => RunDoubleScript("bool a = true; return a ^ 2;"));
+            Assert.Throws<ScriptParsingException>(() => RunDoubleScript("string a = \"2\"; return a ^ 2;"));
+            Assert.Throws<ScriptParsingException>(() => RunDoubleScript("IHaveOverloadedOperators a = new IHaveOverloadedOperators(1); a = a ^ 2; return 0.0;"));
+            Assert.Throws<ScriptParsingException>(() => RunDoubleScript("IHaveOverloadedOperators a = new IHaveOverloadedOperators(1); a ^= 2; return 0.0;"));
+
+            //Dangling operators
+            Assert.Throws<ScriptParsingException>(() => RunDoubleScript("return 2^;"));
+            Assert.Throws<ScriptParsingException>(() => RunDoubleScript("return ^2;"));
+            Assert.Throws<ScriptParsingException>(() => RunDoubleScript("return 2^-;"));
+        }
+
+        [Test]
+        public void TestGeneralMathXor()
+        {
+            Assert.AreEqual(32767.0, RunDoubleScript("int a = 65535; int b = 32768; return GeneralMath.Xor(a, b);"), 0.0);
+            Assert.AreEqual(32762.0, RunDoubleScript("int a = 32767; int b = 5; int c = GeneralMath.Xor(a, b); return c;"), 0.0);
+            Assert.AreEqual(6.0, RunDoubleScript("long a = 5; long b = 3; return GeneralMath.Xor(a, b);"), 0.0);
+            Assert.AreEqual(1.0, RunDoubleScript("byte a = 2; byte b = 3; return GeneralMath.Xor(a, b);"), 0.0);
+            Assert.AreEqual(1.0, RunDoubleScript("ushort a = 2; ushort b = 3; return GeneralMath.Xor(a, b);"), 0.0);
+            Assert.AreEqual(1.0, RunDoubleScript("bool a = true; bool b = false; if (GeneralMath.Xor(a, b)) { return 1.0; } return 0.0;"), 0.0);
+            Assert.AreEqual(0.0, RunDoubleScript("bool a = true; bool b = true; if (GeneralMath.Xor(a, b)) { return 1.0; } return 0.0;"), 0.0);
         }
 
         [Test]
