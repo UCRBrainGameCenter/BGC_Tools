@@ -3,7 +3,7 @@ using System.Reflection;
 
 namespace BGC.Scripting
 {
-    public class IndexerOperation : IValue, IValueGetter, IValueSetter
+    public class IndexerOperation : IResolvableValue, IValueGetter, IValueSetter
     {
         private readonly IValueGetter containerArg;
         private readonly IValueGetter indexArg;
@@ -64,34 +64,79 @@ namespace BGC.Scripting
 
         public T GetAs<T>(RuntimeContext context)
         {
-            Type returnType = typeof(T);
+            CheckGetType(typeof(T));
+            EvaluateOperands(context, out object container, out object index);
 
-            if (!returnType.AssignableOrConvertableFromType(getType))
-            {
-                throw new ScriptRuntimeException($"Tried to retrieve result of Indexing with type {getType.Name} as type {returnType.Name}");
-            }
+            return GetElementAs<T>(container, index);
+        }
 
-            object value;
+        public void Set(RuntimeContext context, object value)
+        {
+            value = ConvertForSet(value, value?.GetType() ?? typeof(object));
+            EvaluateOperands(context, out object container, out object index);
 
+            SetElement(container, index, value);
+        }
+
+        public void SetAs<T>(RuntimeContext context, T value)
+        {
+            object convertedValue = ConvertForSet(value, typeof(T));
+            EvaluateOperands(context, out object container, out object index);
+
+            SetElement(container, index, convertedValue);
+        }
+
+        public IValue ResolveLocation(RuntimeContext context)
+        {
+            EvaluateOperands(context, out object container, out object index);
+
+            return new ResolvedElement(this, container, index);
+        }
+
+        /// <summary>
+        /// Evaluates the container expression and then the index expression, left to right as
+        /// written. The index is converted to the type the container's indexer takes.
+        /// </summary>
+        private void EvaluateOperands(RuntimeContext context, out object container, out object index)
+        {
             if (!containerType.IsArray)
             {
-                object index = indexArg.GetAs<object>(context);
+                container = containerArg.GetAs<object>(context);
+                index = indexArg.GetAs<object>(context);
 
                 if (!indexerType.IsAssignableFrom(indexArg.GetValueType()))
                 {
                     index = Convert.ChangeType(index, indexerType);
                 }
-
-                value = indexGetter!.Invoke(containerArg.GetAs<object>(context), new object[] { index! });
-
             }
             else
             {
-                Array array = containerArg.GetAs<Array>(context)!;
+                container = containerArg.GetAs<Array>(context)!;
+                index = indexArg.GetAs<int>(context);
+            }
+        }
 
-                int index = indexArg.GetAs<int>(context);
+        private void CheckGetType(Type returnType)
+        {
+            if (!returnType.AssignableOrConvertableFromType(getType))
+            {
+                throw new ScriptRuntimeException($"Tried to retrieve result of Indexing with type {getType.Name} as type {returnType.Name}");
+            }
+        }
 
-                value = array.GetValue(index);
+        private T GetElementAs<T>(object container, object index)
+        {
+            Type returnType = typeof(T);
+
+            object value;
+
+            if (!containerType.IsArray)
+            {
+                value = indexGetter!.Invoke(container, new object[] { index! });
+            }
+            else
+            {
+                value = ((Array)container).GetValue((int)index);
             }
 
             if (!returnType.IsAssignableFrom(getType))
@@ -102,10 +147,8 @@ namespace BGC.Scripting
             return (T)value;
         }
 
-        public void Set(RuntimeContext context, object value)
+        private object ConvertForSet(object value, Type valueType)
         {
-            Type valueType = value?.GetType() ?? typeof(object);
-
             if (!getType.AssignableOrConvertableFromType(valueType))
             {
                 throw new ScriptRuntimeException($"Tried to set result of Indexing with type {getType.Name} as type {valueType.Name}");
@@ -116,59 +159,50 @@ namespace BGC.Scripting
                 value = Convert.ChangeType(value, getType);
             }
 
-            if (!containerType.IsArray)
-            {
-                object index = indexArg.GetAs<object>(context);
-
-                if (!indexerType.IsAssignableFrom(indexArg.GetValueType()))
-                {
-                    index = Convert.ChangeType(index, indexerType);
-                }
-
-                indexSetter!.Invoke(containerArg.GetAs<object>(context), new object[] { index!, value! });
-            }
-            else
-            {
-                Array array = containerArg.GetAs<Array>(context)!;
-                int index = indexArg.GetAs<int>(context);
-                array.SetValue(value, index);
-            }
-
+            return value;
         }
 
-        public void SetAs<T>(RuntimeContext context, T value)
+        private void SetElement(object container, object index, object convertedValue)
         {
-            Type setType = typeof(T);
-
-            if (!getType.AssignableOrConvertableFromType(setType))
-            {
-                throw new ScriptRuntimeException($"Tried to set result of Indexing with type {getType.Name} as type {setType.Name}");
-            }
-
-            object convertedValue = value;
-
-            if (!getType.IsAssignableFrom(setType))
-            {
-                convertedValue = Convert.ChangeType(value, getType);
-            }
-
             if (!containerType.IsArray)
             {
-                object index = indexArg.GetAs<object>(context);
-
-                if (!indexerType.IsAssignableFrom(indexArg.GetValueType()))
-                {
-                    index = Convert.ChangeType(index, indexerType);
-                }
-
-                indexSetter!.Invoke(containerArg.GetAs<object>(context), new object[] { index!, convertedValue! });
+                indexSetter!.Invoke(container, new object[] { index!, convertedValue! });
             }
             else
             {
-                Array array = containerArg.GetAs<Array>(context)!;
-                int index = indexArg.GetAs<int>(context);
-                array.SetValue(convertedValue, index);
+                ((Array)container).SetValue(convertedValue, (int)index);
             }
+        }
+
+        /// <summary>
+        /// One element of one container: the container and index are already evaluated.
+        /// </summary>
+        private sealed class ResolvedElement : IValue
+        {
+            private readonly IndexerOperation indexer;
+            private readonly object container;
+            private readonly object index;
+
+            public ResolvedElement(IndexerOperation indexer, object container, object index)
+            {
+                this.indexer = indexer;
+                this.container = container;
+                this.index = index;
+            }
+
+            public T GetAs<T>(RuntimeContext context)
+            {
+                indexer.CheckGetType(typeof(T));
+                return indexer.GetElementAs<T>(container, index);
+            }
+
+            public void Set(RuntimeContext context, object value) =>
+                indexer.SetElement(container, index, indexer.ConvertForSet(value, value?.GetType() ?? typeof(object)));
+
+            public void SetAs<T>(RuntimeContext context, T value) =>
+                indexer.SetElement(container, index, indexer.ConvertForSet(value, typeof(T)));
+
+            public Type GetValueType() => indexer.getType;
         }
 
         public Type GetValueType() => getType;

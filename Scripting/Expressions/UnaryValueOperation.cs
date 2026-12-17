@@ -54,19 +54,10 @@ namespace BGC.Scripting
                 throw new ScriptRuntimeException($"Tried to retrieve result of applying {operatorType} to {arg} of type {valueType.Name} as type {returnType.Name}");
             }
 
-            object value;
+            Modify(ValueLocation.Resolve(arg, context), context, out object original, out object replacement);
 
-            if (prefix)
-            {
-                Modify(context);
-                value = arg.GetAs<object>(context)!;
-            }
-            else
-            {
-                //PostFix
-                value = arg.GetAs<object>(context)!;
-                Modify(context);
-            }
+            //Prefix yields the stored value, postfix the value that was there before
+            object value = prefix ? replacement : original;
 
             if (!returnType.IsAssignableFrom(valueType))
             {
@@ -80,17 +71,21 @@ namespace BGC.Scripting
             ScopeRuntimeContext context,
             CancellationToken ct)
         {
-            Modify(context);
+            Modify(ValueLocation.Resolve(arg, context), context, out _, out _);
 
             return FlowState.Nominal;
         }
 
         public Type GetValueType() => valueType;
 
-        private void Modify(RuntimeContext context)
+        /// <summary>
+        /// Reads the target once, stores the incremented or decremented value, and reports both.
+        /// </summary>
+        private void Modify(IValue target, RuntimeContext context, out object original, out object replacement)
         {
-            object value = arg.GetAs<object>(context)!;
+            object value = target.GetAs<object>(context)!;
             Type valueType = value.GetType();
+            original = value;
 
             if (operatorType == Operator.Increment)
             {
@@ -163,7 +158,18 @@ namespace BGC.Scripting
                 throw new ArgumentException($"Unexpected Operator {operatorType}");
             }
 
-            arg.Set(context, value);
+            Type declaredType = this.valueType;
+
+            if (value.GetType() != declaredType && (declaredType.IsPrimitive || declaredType == typeof(decimal)))
+            {
+                //The stored value has the target's declared type. Arithmetic on the small integer
+                //types and char produces an int, and a variable can hold a value the host supplied
+                //as a narrower type.
+                value = Convert.ChangeType(value, declaredType);
+            }
+
+            replacement = value;
+            target.Set(context, value);
         }
     }
 }

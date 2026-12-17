@@ -149,19 +149,29 @@ namespace BGC.Scripting
         }
 
         /// <summary>
-        /// Replaces AmbiguousMinus, AmbiguousLessThan, and AmbiguousGreaterThan
+        /// Replaces each AmbiguousMinus with Negate or Minus. A minus sign is a subtraction when
+        /// a value precedes it, and a negation everywhere else.
         /// </summary>
         private static IEnumerable<Token> HandleAmbiguousMinus(this IEnumerable<Token> tokens)
         {
             Token priorToken = null;
+            Token secondPriorToken = null;
+            Token thirdPriorToken = null;
+
+            //Whether priorToken is an increment or decrement applied to the value before it
+            bool priorIsPostfix = false;
 
             foreach (Token token in tokens)
             {
                 if (token is OperatorToken op && op.operatorType == Operator.AmbiguousMinus)
                 {
-                    if (priorToken is OperatorToken ||
-                        (priorToken is SeparatorToken sep &&
-                         (sep.separator == Separator.OpenParen || sep.separator == Separator.Comma)))
+                    //A parenthesized type is a cast, and the minus after it begins the cast's operand
+                    bool followsCast =
+                        IsSeparator(priorToken, Separator.CloseParen) &&
+                        secondPriorToken is TypeToken &&
+                        IsSeparator(thirdPriorToken, Separator.OpenParen);
+
+                    if (followsCast || (!priorIsPostfix && PrecedesOperand(priorToken)))
                     {
                         yield return new OperatorToken(token, Operator.Negate);
                     }
@@ -175,7 +185,53 @@ namespace BGC.Scripting
                     yield return token;
                 }
 
+                priorIsPostfix =
+                    token is OperatorToken incrementToken &&
+                    (incrementToken.operatorType == Operator.Increment || incrementToken.operatorType == Operator.Decrement) &&
+                    (priorToken is IdentifierToken ||
+                     IsSeparator(priorToken, Separator.CloseParen) ||
+                     IsSeparator(priorToken, Separator.CloseIndexer));
+
+                thirdPriorToken = secondPriorToken;
+                secondPriorToken = priorToken;
                 priorToken = token;
+            }
+        }
+
+        private static bool IsSeparator(Token token, Separator separator) =>
+            token is SeparatorToken separatorToken && separatorToken.separator == separator;
+
+        /// <summary>
+        /// Whether the next token after <paramref name="token"/> begins a value: the token is an
+        /// operator, opens a group, separates two expressions, or is the return keyword.
+        /// </summary>
+        private static bool PrecedesOperand(Token token)
+        {
+            switch (token)
+            {
+                case OperatorToken:
+                    return true;
+
+                case SeparatorToken separatorToken:
+                    switch (separatorToken.separator)
+                    {
+                        case Separator.OpenParen:
+                        case Separator.OpenIndexer:
+                        case Separator.OpenCurlyBoi:
+                        case Separator.Comma:
+                        case Separator.Colon:
+                        case Separator.Arrow:
+                            return true;
+
+                        default:
+                            return false;
+                    }
+
+                case KeywordToken keywordToken:
+                    return keywordToken.keyword == Keyword.Return;
+
+                default:
+                    return false;
             }
         }
 

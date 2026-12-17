@@ -34,13 +34,16 @@ namespace BGC.Scripting
             ScopeRuntimeContext context,
             CancellationToken ct)
         {
+            //The target is located before the assigned value is evaluated, left to right as written
+            IValue target = ValueLocation.Resolve(assignee, context);
+
             if (assigneeType.IsAssignableFrom(valueType))
             {
-                assignee.Set(context, value.GetAs<object>(context));
+                target.Set(context, value.GetAs<object>(context));
             }
             else if (assigneeType.AssignableOrConvertableFromType(valueType))
             {
-                assignee.Set(context, Convert.ChangeType(value.GetAs<object>(context), assigneeType));
+                target.Set(context, Convert.ChangeType(value.GetAs<object>(context), assigneeType));
             }
             else
             {

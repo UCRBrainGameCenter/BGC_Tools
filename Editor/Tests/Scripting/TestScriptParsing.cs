@@ -1928,6 +1928,54 @@ namespace BGC.Tests
             Debug.Log($"Ran {tests.Count} ToString tests");
         }
 
+        struct ValueTypeFixture
+        {
+            public int x;
+
+            public ValueTypeFixture(int x)
+            {
+                this.x = x;
+            }
+        }
+
+        class CompoundAssignmentFixture
+        {
+            public int number = 10;
+            public string text = "a";
+            public bool flag = false;
+            public int fetchCount = 0;
+
+            public int Property { get; set; } = 10;
+
+            public List<int> first = new List<int>() { 1, 2 };
+            public List<int> second = new List<int>() { 3, 4 };
+            public int cursor = 0;
+
+            public List<int> NextList() => cursor++ == 0 ? first : second;
+
+            public int countedReads = 0;
+            private int counted = 10;
+
+            public int Counted
+            {
+                get
+                {
+                    countedReads++;
+                    return counted;
+                }
+                set
+                {
+                    counted = value;
+                }
+            }
+
+            public CompoundAssignmentFixture Fetch()
+            {
+                fetchCount++;
+                return this;
+            }
+        }
+
         class IHaveOverloadedOperators : IEquatable<IHaveOverloadedOperators>
         {
             public int val = 0;
@@ -2787,6 +2835,187 @@ namespace BGC.Tests
             Assert.AreEqual(1.0, RunDoubleScript("ushort a = 2; ushort b = 3; return GeneralMath.Xor(a, b);"), 0.0);
             Assert.AreEqual(1.0, RunDoubleScript("bool a = true; bool b = false; if (GeneralMath.Xor(a, b)) { return 1.0; } return 0.0;"), 0.0);
             Assert.AreEqual(0.0, RunDoubleScript("bool a = true; bool b = true; if (GeneralMath.Xor(a, b)) { return 1.0; } return 0.0;"), 0.0);
+        }
+
+        private static double RunDoubleFunction(string testScript)
+        {
+            Script script = ScriptParser.LexAndParseScript(testScript,
+                new FunctionSignature(
+                    identifier: "Run",
+                    returnType: typeof(double)));
+
+            ScriptRuntimeContext context = script.PrepareScript(new GlobalRuntimeContext());
+
+            return script.ExecuteFunction<double>("Run", context);
+        }
+
+        /// <summary>
+        /// A minus sign is a negation wherever no value precedes it, and a subtraction wherever
+        /// one does.
+        /// </summary>
+        [Test]
+        public void TestUnaryMinusPositions()
+        {
+            //At the start of a returned expression
+            Assert.AreEqual(-2.0, RunDoubleScript("return -2.0;"), 1e-12);
+            Assert.AreEqual(-3.0, RunDoubleScript("double x = 3.0; return -x;"), 1e-12);
+            Assert.AreEqual(-4.0, RunDoubleScript("return -2^2;"), 1e-12);
+            Assert.AreEqual(-1.0, RunDoubleScript("double x = 3.0; return -x + 2;"), 1e-12);
+            Assert.AreEqual(-2.0, RunDoubleFunction("double Run() => -2.0;"), 1e-12);
+
+            //In either branch of a ternary
+            Assert.AreEqual(-3.0, RunDoubleScript("double x = 3.0; return x > 0 ? -x : x;"), 1e-12);
+            Assert.AreEqual(-3.0, RunDoubleScript("double x = 3.0; return x < 0 ? x : -x;"), 1e-12);
+            Assert.AreEqual(-3.0, RunDoubleScript("double x = 3.0; double r = x < 0 ? x : -x; return r;"), 1e-12);
+
+            //Directly after a cast
+            Assert.AreEqual(-2.0, RunDoubleScript("double x = 2.7; return (int)-x;"), 1e-12);
+            Assert.AreEqual(-2.7, RunDoubleScript("float x = 2.7f; double r = (double)-x; return r;"), 1e-6);
+            Assert.AreEqual(1.0, RunDoubleScript("double x = 2.7; return 3 + (int)-x;"), 1e-12);
+
+            //At the start of an index or a collection initializer
+            Assert.AreEqual(20.0, RunDoubleScript("List<double> l = new List<double>() { 10.0, 20.0 }; int i = 2; return l[-1 + i];"), 1e-12);
+            Assert.AreEqual(-1.5, RunDoubleScript("List<double> l = new List<double>() { -1.5, 2.0 }; return l[0];"), 1e-12);
+
+            //Positions that already negated
+            Assert.AreEqual(-3.0, RunDoubleScript("double x = 3.0; double r = -x; return r;"), 1e-12);
+            Assert.AreEqual(7.0, RunDoubleScript("double x = 5.0; return x - -2;"), 1e-12);
+            Assert.AreEqual(-10.0, RunDoubleScript("double x = 5.0; return x * -2;"), 1e-12);
+            Assert.AreEqual(2.0, RunDoubleScript("return Math.Max(-3.0, -(-2.0));"), 1e-12);
+
+            //A minus after a value is still a subtraction
+            Assert.AreEqual(3.0, RunDoubleScript("return 5 - 2;"), 1e-12);
+            Assert.AreEqual(3.0, RunDoubleScript("double x = 5.0; return x-2;"), 1e-12);
+            Assert.AreEqual(3.0, RunDoubleScript("double x = 5.0; return (x)-2;"), 1e-12);
+            Assert.AreEqual(4.0, RunDoubleScript("return (2 + 3)-1;"), 1e-12);
+            Assert.AreEqual(8.0, RunDoubleScript("List<double> l = new List<double>() { 10.0, 20.0 }; return l[0]-2;"), 1e-12);
+            Assert.AreEqual(1.0, RunDoubleScript("return Math.Max(2.0, 3.0)-2;"), 1e-12);
+            Assert.AreEqual(3.0, RunDoubleScript("int i = 5; double r = i-- - 2; return r;"), 1e-12);
+        }
+
+        /// <summary>
+        /// A compound assignment or an increment reads and writes one location. An index or an
+        /// object the target is reached through is evaluated once, so a side effect in it happens
+        /// once and the write lands on the element that was read.
+        /// </summary>
+        [Test]
+        public void TestCompoundAssignmentEvaluatesTargetOnce()
+        {
+            //Each numerical operator, applied to the first element of a list through an index that increments
+            (string op, int expected)[] integerCases = new[]
+            {
+                ("+=", 14), ("-=", 10), ("*=", 24), ("/=", 6), ("%=", 0),
+                ("<<=", 48), (">>=", 3), ("&=", 0), ("|=", 14)
+            };
+
+            foreach ((string op, int expected) in integerCases)
+            {
+                double result = RunDoubleScript(
+                    "List<int> l = new List<int>() { 12, 100, 500 }; int i = 0; l[i++] " + op + " 2; return l[0] * 1000000.0 + l[1] * 1000.0 + i;");
+
+                Assert.AreEqual(expected * 1000000.0 + 100 * 1000.0 + 1, result, 0.0, $"Operator {op}");
+            }
+
+            Assert.AreEqual(144.0 * 1000000.0 + 100 * 1000.0 + 1,
+                RunDoubleScript("List<double> l = new List<double>() { 12.0, 100.0, 500.0 }; int i = 0; l[i++] ^= 2; return l[0] * 1000000.0 + l[1] * 1000.0 + i;"), 0.0);
+
+            //Arrays
+            Assert.AreEqual(15.0 * 10000.0 + 20 * 100.0 + 1,
+                RunDoubleScript("int[] a = new int[3]; a[0] = 10; a[1] = 20; int i = 0; a[i++] += 5; return a[0] * 10000.0 + a[1] * 100.0 + i;"), 0.0);
+
+            //String concatenation
+            Assert.AreEqual(1.0,
+                RunDoubleScript("List<string> l = new List<string>() { \"a\", \"b\" }; int i = 0; l[i++] += \"x\"; if (l[0] == \"ax\" && l[1] == \"b\" && i == 1) { return 1.0; } return 0.0;"), 0.0);
+
+            //Boolean and, or
+            Assert.AreEqual(1.0,
+                RunDoubleScript("List<bool> l = new List<bool>() { true, true }; int i = 0; l[i++] &= false; if (!l[0] && l[1] && i == 1) { return 1.0; } return 0.0;"), 0.0);
+            Assert.AreEqual(1.0,
+                RunDoubleScript("List<bool> l = new List<bool>() { false, false }; int i = 0; l[i++] |= true; if (l[0] && !l[1] && i == 1) { return 1.0; } return 0.0;"), 0.0);
+
+            //Increment and decrement, as a statement and as a value
+            Assert.AreEqual(11.0 * 10000.0 + 20 * 100.0 + 1,
+                RunDoubleScript("List<int> l = new List<int>() { 10, 20, 30 }; int i = 0; l[i++]++; return l[0] * 10000.0 + l[1] * 100.0 + i;"), 0.0);
+            Assert.AreEqual(9.0 * 10000.0 + 20 * 100.0 + 1,
+                RunDoubleScript("List<int> l = new List<int>() { 10, 20, 30 }; int i = 0; --l[i++]; return l[0] * 10000.0 + l[1] * 100.0 + i;"), 0.0);
+            Assert.AreEqual(10.0 * 1000000.0 + 11.0 * 10000.0 + 20 * 100.0 + 1,
+                RunDoubleScript("List<int> l = new List<int>() { 10, 20, 30 }; int i = 0; int v = l[i++]++; return v * 1000000.0 + l[0] * 10000.0 + l[1] * 100.0 + i;"), 0.0);
+            Assert.AreEqual(11.0 * 1000000.0 + 11.0 * 10000.0 + 20 * 100.0 + 1,
+                RunDoubleScript("List<int> l = new List<int>() { 10, 20, 30 }; int i = 0; int v = ++l[i++]; return v * 1000000.0 + l[0] * 10000.0 + l[1] * 100.0 + i;"), 0.0);
+
+            //A field or property reached through a method call: the call runs once
+            ClassRegistrar.TryRegisterClass(typeof(CompoundAssignmentFixture));
+
+            Assert.AreEqual(15.0 * 100.0 + 1,
+                RunDoubleScript("CompoundAssignmentFixture f = new CompoundAssignmentFixture(); f.Fetch().number += 5; return f.number * 100.0 + f.fetchCount;"), 0.0);
+            Assert.AreEqual(15.0 * 100.0 + 1,
+                RunDoubleScript("CompoundAssignmentFixture f = new CompoundAssignmentFixture(); f.Fetch().Property += 5; return f.Property * 100.0 + f.fetchCount;"), 0.0);
+            Assert.AreEqual(11.0 * 100.0 + 1,
+                RunDoubleScript("CompoundAssignmentFixture f = new CompoundAssignmentFixture(); f.Fetch().number++; return f.number * 100.0 + f.fetchCount;"), 0.0);
+            Assert.AreEqual(1.0,
+                RunDoubleScript("CompoundAssignmentFixture f = new CompoundAssignmentFixture(); f.Fetch().text += \"x\"; if (f.text == \"ax\" && f.fetchCount == 1) { return 1.0; } return 0.0;"), 0.0);
+            Assert.AreEqual(1.0,
+                RunDoubleScript("CompoundAssignmentFixture f = new CompoundAssignmentFixture(); f.Fetch().flag |= true; if (f.flag && f.fetchCount == 1) { return 1.0; } return 0.0;"), 0.0);
+
+            //The target is read once: a property getter runs once per operation
+            Assert.AreEqual(1.0,
+                RunDoubleScript("CompoundAssignmentFixture f = new CompoundAssignmentFixture(); f.Counted += 5; double reads = f.countedReads; return reads;"), 0.0);
+            Assert.AreEqual(1.0,
+                RunDoubleScript("CompoundAssignmentFixture f = new CompoundAssignmentFixture(); f.Counted++; double reads = f.countedReads; return reads;"), 0.0);
+            Assert.AreEqual(10.0 * 100.0 + 1,
+                RunDoubleScript("CompoundAssignmentFixture f = new CompoundAssignmentFixture(); int v = f.Counted++; return v * 100.0 + f.countedReads;"), 0.0);
+            Assert.AreEqual(11.0 * 100.0 + 1,
+                RunDoubleScript("CompoundAssignmentFixture f = new CompoundAssignmentFixture(); int v = ++f.Counted; return v * 100.0 + f.countedReads;"), 0.0);
+            Assert.AreEqual(11.0,
+                RunDoubleScript("CompoundAssignmentFixture f = new CompoundAssignmentFixture(); f.Counted++; return f.Counted;"), 0.0);
+
+            //Increments of the small integer types keep their type
+            Assert.AreEqual(66.0, RunDoubleScript("byte b = 5; byte c = ++b; return c * 10.0 + b;"), 0.0);
+            Assert.AreEqual(56.0, RunDoubleScript("byte b = 5; byte c = b++; return c * 10.0 + b;"), 0.0);
+            Assert.AreEqual(44.0, RunDoubleScript("short b = 5; short c = --b; return c * 10.0 + b;"), 0.0);
+            Assert.AreEqual(2.5, RunDoubleScript("double d = 1.5; double e = ++d; return e;"), 0.0);
+
+            //A container is evaluated before its index, left to right as written
+            const string newFixture = "CompoundAssignmentFixture f = new CompoundAssignmentFixture(); ";
+            Assert.AreEqual(2.0 * 10.0 + 1, RunDoubleScript(newFixture + "int v = f.NextList()[f.cursor]; return v * 10.0 + f.cursor;"), 0.0);
+            Assert.AreEqual(7.0 * 100.0 + 1.0 * 10.0 + 1, RunDoubleScript(newFixture + "f.NextList()[f.cursor] += 5; return f.first[1] * 100.0 + f.first[0] * 10.0 + f.cursor;"), 0.0);
+            Assert.AreEqual(9.0 * 100.0 + 1.0 * 10.0 + 1, RunDoubleScript(newFixture + "f.NextList()[f.cursor] = 9; return f.first[1] * 100.0 + f.first[0] * 10.0 + f.cursor;"), 0.0);
+
+            //A plain assignment locates its target before it evaluates the assigned value
+            Assert.AreEqual(5.0 * 10000.0 + 20 * 100.0 + 1,
+                RunDoubleScript("List<int> l = new List<int>() { 10, 20, 30 }; int i = 0; l[i] = i++ + 5; return l[0] * 10000.0 + l[1] * 100.0 + i;"), 0.0);
+            Assert.AreEqual(1.0 * 10.0 + 2, RunDoubleScript(newFixture + "f.NextList()[f.cursor] = f.cursor++; return f.first[1] * 10.0 + f.cursor;"), 0.0);
+            Assert.AreEqual(7.0, RunDoubleScript("List<int> l = new List<int>() { 10, 20 }; l[1] = 7; return l[1];"), 0.0);
+            Assert.AreEqual(7.5, RunDoubleScript("List<double> l = new List<double>() { 10.0, 20.0 }; int i = 1; l[i] = 7.5; return l[1];"), 0.0);
+
+            //A prefix increment yields the target's declared type when the host supplied a narrower value
+            {
+                Script script = ScriptParser.LexAndParseScript(
+                    "double Run(double x) { return ++x / 2; }",
+                    new FunctionSignature(
+                        identifier: "Run",
+                        returnType: typeof(double),
+                        arguments: new ArgumentData("x", typeof(double))));
+
+                ScriptRuntimeContext context = script.PrepareScript(new GlobalRuntimeContext());
+
+                Assert.AreEqual(1.5, script.ExecuteFunction<double>("Run", 2_000, context, new object[] { 2 }), 0.0);
+            }
+
+            //A member of a value type is written to the variable that holds the value, also when
+            //the assigned expression replaces that value
+            ClassRegistrar.TryRegisterClass(typeof(ValueTypeFixture));
+
+            const string valueTypeScript = "global ValueTypeFixture p = new ValueTypeFixture(1);\nint Reset() { p = new ValueTypeFixture(3); return 7; }\n";
+            Assert.AreEqual(6.0, RunDoubleFunction(valueTypeScript + "double Run() { p.x += 5; return p.x; }"), 0.0);
+            Assert.AreEqual(2.0, RunDoubleFunction(valueTypeScript + "double Run() { p.x++; return p.x; }"), 0.0);
+            Assert.AreEqual(8.0, RunDoubleFunction(valueTypeScript + "double Run() { p.x += Reset(); return p.x; }"), 0.0);
+            Assert.AreEqual(7.0, RunDoubleFunction(valueTypeScript + "double Run() { p.x = Reset(); return p.x; }"), 0.0);
+
+            //Targets with nothing to evaluate behave as before
+            Assert.AreEqual(15.0, RunDoubleScript("int x = 10; x += 5; return x;"), 0.0);
+            Assert.AreEqual(15.0, RunDoubleScript("List<int> l = new List<int>() { 10, 20 }; l[0] += 5; return l[0];"), 0.0);
+            Assert.AreEqual(25.0, RunDoubleScript("List<int> l = new List<int>() { 10, 20 }; int i = 0; l[i + 1] += 5; return l[1];"), 0.0);
         }
 
         [Test]

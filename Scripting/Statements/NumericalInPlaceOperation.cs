@@ -151,7 +151,8 @@ namespace BGC.Scripting
 
         public FlowState ExecutePlusEquals(ScopeRuntimeContext context)
         {
-            object assigneeValue = assignee.GetAs<object>(context)!;
+            IValue target = ValueLocation.Resolve(assignee, context);
+            object assigneeValue = target.GetAs<object>(context)!;
             object modValue = value.GetAs<object>(context)!;
             Type modValueType = modValue.GetType();
 
@@ -526,14 +527,15 @@ namespace BGC.Scripting
                 assigneeValue = newAssigneeValue;
             }
 
-            assignee.Set(context, assigneeValue);
+            target.Set(context, assigneeValue);
 
             return FlowState.Nominal;
         }
 
         public FlowState ExecuteMinusEquals(ScopeRuntimeContext context)
         {
-            object assigneeValue = assignee.GetAs<object>(context)!;
+            IValue target = ValueLocation.Resolve(assignee, context);
+            object assigneeValue = target.GetAs<object>(context)!;
             object modValue = value.GetAs<object>(context)!;
             Type modValueType = modValue.GetType();
 
@@ -908,14 +910,15 @@ namespace BGC.Scripting
                 assigneeValue = newAssigneeValue;
             }
 
-            assignee.Set(context, assigneeValue);
+            target.Set(context, assigneeValue);
 
             return FlowState.Nominal;
         }
 
         public FlowState ExecuteTimesEquals(ScopeRuntimeContext context)
         {
-            object assigneeValue = assignee.GetAs<object>(context)!;
+            IValue target = ValueLocation.Resolve(assignee, context);
+            object assigneeValue = target.GetAs<object>(context)!;
             object modValue = value.GetAs<object>(context)!;
             Type modValueType = modValue.GetType();
 
@@ -1267,14 +1270,15 @@ namespace BGC.Scripting
                 assigneeValue = newAssigneeValue;
             }
 
-            assignee.Set(context, assigneeValue);
+            target.Set(context, assigneeValue);
 
             return FlowState.Nominal;
         }
 
         public FlowState ExecuteDivideEquals(ScopeRuntimeContext context)
         {
-            object assigneeValue = assignee.GetAs<object>(context)!;
+            IValue target = ValueLocation.Resolve(assignee, context);
+            object assigneeValue = target.GetAs<object>(context)!;
             object modValue = value.GetAs<object>(context)!;
             Type modValueType = modValue.GetType();
 
@@ -1626,14 +1630,15 @@ namespace BGC.Scripting
                 assigneeValue = newAssigneeValue;
             }
 
-            assignee.Set(context, assigneeValue);
+            target.Set(context, assigneeValue);
 
             return FlowState.Nominal;
         }
 
         public FlowState ExecuteModuloEquals(ScopeRuntimeContext context)
         {
-            object assigneeValue = assignee.GetAs<object>(context)!;
+            IValue target = ValueLocation.Resolve(assignee, context);
+            object assigneeValue = target.GetAs<object>(context)!;
             object modValue = value.GetAs<object>(context)!;
             Type modValueType = modValue.GetType();
 
@@ -1985,14 +1990,15 @@ namespace BGC.Scripting
                 assigneeValue = newAssigneeValue;
             }
 
-            assignee.Set(context, assigneeValue);
+            target.Set(context, assigneeValue);
 
             return FlowState.Nominal;
         }
 
         public FlowState ExecuteBitwiseLeftShiftEquals(ScopeRuntimeContext context)
         {
-            object assigneeValue = assignee.GetAs<object>(context)!;
+            IValue target = ValueLocation.Resolve(assignee, context);
+            object assigneeValue = target.GetAs<object>(context)!;
             object modValue = value.GetAs<object>(context)!;
             Type modValueType = modValue.GetType();
 
@@ -2275,14 +2281,15 @@ namespace BGC.Scripting
                 assigneeValue = newAssigneeValue;
             }
 
-            assignee.Set(context, assigneeValue);
+            target.Set(context, assigneeValue);
 
             return FlowState.Nominal;
         }
 
         public FlowState ExecuteBitwiseRightShiftEquals(ScopeRuntimeContext context)
         {
-            object assigneeValue = assignee.GetAs<object>(context)!;
+            IValue target = ValueLocation.Resolve(assignee, context);
+            object assigneeValue = target.GetAs<object>(context)!;
             object modValue = value.GetAs<object>(context)!;
             Type modValueType = modValue.GetType();
 
@@ -2565,25 +2572,26 @@ namespace BGC.Scripting
                 assigneeValue = newAssigneeValue;
             }
 
-            assignee.Set(context, assigneeValue);
+            target.Set(context, assigneeValue);
 
             return FlowState.Nominal;
         }
 
         public FlowState ExecutePowerEquals(ScopeRuntimeContext context)
         {
-            object assigneeValue = assignee.GetAs<object>(context)!;
+            IValue target = ValueLocation.Resolve(assignee, context);
+            object assigneeValue = target.GetAs<object>(context)!;
             object modValue = value.GetAs<object>(context)!;
 
             double result = Math.Pow(Convert.ToDouble(assigneeValue), Convert.ToDouble(modValue));
 
             if (assigneeType == typeof(float))
             {
-                assignee.Set(context, (float)result);
+                target.Set(context, (float)result);
             }
             else
             {
-                assignee.Set(context, result);
+                target.Set(context, result);
             }
 
             return FlowState.Nominal;
@@ -2591,7 +2599,8 @@ namespace BGC.Scripting
 
         public FlowState ExecuteAndEquals(ScopeRuntimeContext context)
         {
-            object assigneeValue = assignee.GetAs<object>(context)!;
+            IValue target = ValueLocation.Resolve(assignee, context);
+            object assigneeValue = target.GetAs<object>(context)!;
             object modValue = value.GetAs<object>(context)!;
             Type modValueType = modValue.GetType();
 
@@ -2898,14 +2907,15 @@ namespace BGC.Scripting
                 assigneeValue = newAssigneeValue;
             }
 
-            assignee.Set(context, assigneeValue);
+            target.Set(context, assigneeValue);
 
             return FlowState.Nominal;
         }
 
         public FlowState ExecuteOrEquals(ScopeRuntimeContext context)
         {
-            object assigneeValue = assignee.GetAs<object>(context)!;
+            IValue target = ValueLocation.Resolve(assignee, context);
+            object assigneeValue = target.GetAs<object>(context)!;
             object modValue = value.GetAs<object>(context)!;
             Type modValueType = modValue.GetType();
 
@@ -3212,7 +3222,7 @@ namespace BGC.Scripting
                 assigneeValue = newAssigneeValue;
             }
 
-            assignee.Set(context, assigneeValue);
+            target.Set(context, assigneeValue);
 
             return FlowState.Nominal;
         }
