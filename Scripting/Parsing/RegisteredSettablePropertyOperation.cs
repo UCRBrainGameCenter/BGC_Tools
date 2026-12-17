@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace BGC.Scripting.Parsing
 {
@@ -20,17 +21,55 @@ namespace BGC.Scripting.Parsing
             propertyType = propertyInfo.PropertyType;
         }
 
+        /// <summary>
+        /// The expression that holds the object this member belongs to, when that expression can
+        /// be assigned to.
+        /// </summary>
+        protected virtual IValue Receiver => null;
+
+        private bool IsStatic => (propertyInfo.GetMethod ?? propertyInfo.SetMethod).IsStatic;
+
+        /// <summary>
+        /// A value type is copied when it is read, so a member written on the copy is stored by
+        /// assigning the changed copy back to the expression that holds it.
+        /// </summary>
+        private bool WritesBackToReceiver => !IsStatic && propertyInfo.DeclaringType.IsValueType && Receiver is not null;
+
         public T GetAs<T>(RuntimeContext context) => GetAs<T>(GetInstanceValue(context));
-        public void Set(RuntimeContext context, object newValue) => Set(GetInstanceValue(context), newValue);
-        public void SetAs<T>(RuntimeContext context, T newValue) => SetAs(GetInstanceValue(context), newValue);
+
+        public void Set(RuntimeContext context, object newValue)
+        {
+            if (WritesBackToReceiver)
+            {
+                ResolveLocation(context).Set(context, newValue);
+                return;
+            }
+
+            Set(GetInstanceValue(context), newValue);
+        }
+
+        public void SetAs<T>(RuntimeContext context, T newValue)
+        {
+            if (WritesBackToReceiver)
+            {
+                ResolveLocation(context).SetAs(context, newValue);
+                return;
+            }
+
+            SetAs(GetInstanceValue(context), newValue);
+        }
 
         public IValue ResolveLocation(RuntimeContext context)
         {
-            //A static member has no object to evaluate. A member of a value type is written
-            //through the expression that holds the value, so that expression is not captured.
-            if ((propertyInfo.GetMethod ?? propertyInfo.SetMethod).IsStatic || propertyInfo.DeclaringType.IsValueType)
+            if (IsStatic)
             {
+                //No object to evaluate
                 return this;
+            }
+
+            if (WritesBackToReceiver)
+            {
+                return new ResolvedValueTypeMember(this, ValueLocation.Resolve(Receiver, context));
             }
 
             return new ResolvedMember(this, GetInstanceValue(context));
@@ -113,6 +152,41 @@ namespace BGC.Scripting.Parsing
             public Type GetValueType() => member.propertyType;
         }
 
+        /// <summary>
+        /// The property of a value held at one location: the location is already resolved. Each
+        /// write reads the value, changes the member on a copy of it, and assigns the copy back.
+        /// The copy keeps the write from reaching another variable that holds the same boxed value.
+        /// </summary>
+        private sealed class ResolvedValueTypeMember : IValue
+        {
+            private readonly RegisteredSettablePropertyOperation member;
+            private readonly IValue receiver;
+
+            public ResolvedValueTypeMember(RegisteredSettablePropertyOperation member, IValue receiver)
+            {
+                this.member = member;
+                this.receiver = receiver;
+            }
+
+            public T GetAs<T>(RuntimeContext context) => member.GetAs<T>(receiver.GetAs<object>(context));
+
+            public void Set(RuntimeContext context, object newValue)
+            {
+                object boxedValue = RuntimeHelpers.GetObjectValue(receiver.GetAs<object>(context));
+                member.Set(boxedValue, newValue);
+                receiver.Set(context, boxedValue);
+            }
+
+            public void SetAs<T>(RuntimeContext context, T newValue)
+            {
+                object boxedValue = RuntimeHelpers.GetObjectValue(receiver.GetAs<object>(context));
+                member.SetAs(boxedValue, newValue);
+                receiver.Set(context, boxedValue);
+            }
+
+            public Type GetValueType() => member.propertyType;
+        }
+
         public Type GetValueType() => propertyType;
         public override string ToString() => $"{GetType()}: From {source}.";
     }
@@ -131,6 +205,7 @@ namespace BGC.Scripting.Parsing
         }
 
         protected override object GetInstanceValue(RuntimeContext context) => value.GetAs<object>(context);
+        protected override IValue Receiver => value as IValue;
     }
 
     public class RegisteredSettableStaticPropertyOperation : RegisteredSettablePropertyOperation

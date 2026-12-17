@@ -87,7 +87,7 @@ namespace BGC.Scripting
             }
         }
 
-        private static object PerformNegate(object arg)
+        internal static object PerformNegate(object arg)
         {
             Type argType = arg.GetType();
             if (argType.IsPrimitive)

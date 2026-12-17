@@ -80,12 +80,16 @@ namespace BGC.Scripting.Parsing
 
                 //Try to find it
 
+                //A value type is copied when it is read. Its members can be written only when the
+                //changed copy can be assigned back to the expression that holds it.
+                bool receiverIsWritable = !invocationType.IsValueType || value is IValue;
+
                 //Check Properties
                 PropertyInfo propertyInfo = invocationType.GetProperty(propertyName, BindingFlags.Public | BindingFlags.Instance);
 
                 if (propertyInfo is not null && (fullRegistration || propertyInfo.GetCustomAttribute<ScriptingAccessAttribute>() is not null))
                 {
-                    if (propertyInfo.CanWrite)
+                    if (propertyInfo.CanWrite && receiverIsWritable)
                     {
                         return new RegisteredSettableInstancePropertyOperation(
                             value: value,
@@ -106,7 +110,7 @@ namespace BGC.Scripting.Parsing
 
                 if (fieldInfo is not null && (fullRegistration || fieldInfo.GetCustomAttribute<ScriptingAccessAttribute>() is not null))
                 {
-                    if (fieldInfo.IsInitOnly)
+                    if (fieldInfo.IsInitOnly || !receiverIsWritable)
                     {
                         return new RegisteredGettableInstanceFieldOperation(
                             value: value,

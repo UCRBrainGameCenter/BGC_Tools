@@ -203,7 +203,7 @@ namespace BGC.Scripting
 
         /// <summary>
         /// Whether the next token after <paramref name="token"/> begins a value: the token is an
-        /// operator, opens a group, separates two expressions, or is the return keyword.
+        /// operator, opens a group, separates two expressions, or is the return or case keyword.
         /// </summary>
         private static bool PrecedesOperand(Token token)
         {
@@ -228,7 +228,7 @@ namespace BGC.Scripting
                     }
 
                 case KeywordToken keywordToken:
-                    return keywordToken.keyword == Keyword.Return;
+                    return keywordToken.keyword == Keyword.Return || keywordToken.keyword == Keyword.Case;
 
                 default:
                     return false;
