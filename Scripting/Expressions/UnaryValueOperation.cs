@@ -54,19 +54,10 @@ namespace BGC.Scripting
                 throw new ScriptRuntimeException($"Tried to retrieve result of applying {operatorType} to {arg} of type {valueType.Name} as type {returnType.Name}");
             }
 
-            object value;
+            Modify(ValueLocation.Resolve(arg, context), context, out object original, out object replacement);
 
-            if (prefix)
-            {
-                Modify(context);
-                value = arg.GetAs<object>(context)!;
-            }
-            else
-            {
-                //PostFix
-                value = arg.GetAs<object>(context)!;
-                Modify(context);
-            }
+            //Prefix yields the stored value, postfix the value that was there before
+            object value = prefix ? replacement : original;
 
             if (!returnType.IsAssignableFrom(valueType))
             {
@@ -80,34 +71,53 @@ namespace BGC.Scripting
             ScopeRuntimeContext context,
             CancellationToken ct)
         {
-            Modify(context);
+            Modify(ValueLocation.Resolve(arg, context), context, out _, out _);
 
             return FlowState.Nominal;
         }
 
         public Type GetValueType() => valueType;
 
-        private void Modify(RuntimeContext context)
+        /// <summary>
+        /// Reads the target once, stores the incremented or decremented value, and reports both.
+        /// </summary>
+        private void Modify(IValue target, RuntimeContext context, out object original, out object replacement)
         {
-            object value = arg.GetAs<object>(context)!;
+            object value = target.GetAs<object>(context)!;
+            Type declaredType = this.valueType;
+
+            if (value.GetType() != declaredType && (declaredType.IsPrimitive || declaredType == typeof(decimal)))
+            {
+                //A variable can hold a value the host supplied as a narrower type. The arithmetic
+                //is done in the target's declared type, so it wraps only at that type's range.
+                if (value is char character)
+                {
+                    //A char converts to the floating-point and decimal types through its code
+                    value = (int)character;
+                }
+
+                value = Convert.ChangeType(value, declaredType);
+            }
+
             Type valueType = value.GetType();
+            original = value;
 
             if (operatorType == Operator.Increment)
             {
                 switch (value)
                 {
                     case bool: throw new ArgumentException($"Operator {operatorType} cannot be applied to bool");
-                    case byte prim: value = prim + 1; break;
-                    case sbyte prim: value = prim + 1; break;
-                    case short prim: value = prim + 1; break;
-                    case ushort prim: value = prim + 1; break;
+                    case byte prim: value = unchecked((byte)(prim + 1)); break;
+                    case sbyte prim: value = unchecked((sbyte)(prim + 1)); break;
+                    case short prim: value = unchecked((short)(prim + 1)); break;
+                    case ushort prim: value = unchecked((ushort)(prim + 1)); break;
                     case int prim: value = prim + 1; break;
                     case uint prim: value = prim + 1; break;
                     case long prim: value = prim + 1; break;
                     case ulong prim: value = prim + 1; break;
                     case nint prim: value = prim + 1; break;
                     case nuint prim: value = prim + 1; break;
-                    case char prim: value = prim + 1; break;
+                    case char prim: value = unchecked((char)(prim + 1)); break;
                     case decimal prim: value = prim + 1; break;
                     case float prim: value = prim + 1; break;
                     case double prim: value = prim + 1; break;
@@ -119,7 +129,7 @@ namespace BGC.Scripting
                         }
                         else
                         {
-                            valueType.InvokeStaticMethod("op_Increment", value);
+                            value = valueType.InvokeStaticMethod("op_Increment", value);
                         }
                         break;
                     }
@@ -130,17 +140,17 @@ namespace BGC.Scripting
                 switch (value)
                 {
                     case bool: throw new ArgumentException($"Operator {operatorType} cannot be applied to bool");
-                    case byte prim: value = prim - 1; break;
-                    case sbyte prim: value = prim - 1; break;
-                    case short prim: value = prim - 1; break;
-                    case ushort prim: value = prim - 1; break;
+                    case byte prim: value = unchecked((byte)(prim - 1)); break;
+                    case sbyte prim: value = unchecked((sbyte)(prim - 1)); break;
+                    case short prim: value = unchecked((short)(prim - 1)); break;
+                    case ushort prim: value = unchecked((ushort)(prim - 1)); break;
                     case int prim: value = prim - 1; break;
                     case uint prim: value = prim - 1; break;
                     case long prim: value = prim - 1; break;
                     case ulong prim: value = prim - 1; break;
                     case nint prim: value = prim - 1; break;
                     case nuint prim: value = prim - 1; break;
-                    case char prim: value = prim - 1; break;
+                    case char prim: value = unchecked((char)(prim - 1)); break;
                     case decimal prim: value = prim - 1; break;
                     case float prim: value = prim - 1; break;
                     case double prim: value = prim - 1; break;
@@ -152,7 +162,7 @@ namespace BGC.Scripting
                         }
                         else
                         {
-                            value.GetType().InvokeStaticMethod("op_Decrement", value);
+                            value = valueType.InvokeStaticMethod("op_Decrement", value);
                         }
                         break;
                     }
@@ -163,7 +173,8 @@ namespace BGC.Scripting
                 throw new ArgumentException($"Unexpected Operator {operatorType}");
             }
 
-            arg.Set(context, value);
+            replacement = value;
+            target.Set(context, value);
         }
     }
 }

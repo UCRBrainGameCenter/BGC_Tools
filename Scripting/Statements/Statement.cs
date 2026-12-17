@@ -404,15 +404,37 @@ namespace BGC.Scripting
                 {
                     if (tokens.TestAndConditionallyAdvance(Keyword.Case))
                     {
+                        //A numeric label can carry a minus sign
+                        OperatorToken negateToken = null;
+                        if (tokens.Current is OperatorToken leadingOperator && leadingOperator.operatorType == Operator.Negate)
+                        {
+                            negateToken = leadingOperator;
+                            tokens.CautiousAdvance();
+                        }
+
                         LiteralToken switchStatementValue = tokens.GetTokenAndAdvance<LiteralToken>();
                         tokens.AssertAndAdvance(Separator.Colon);
 
-                        if (!switchStatementValue.GetValueType().IsAssignableTo(switchType))
+                        object caseValue = switchStatementValue.GetAs<object>();
+                        Type caseType = switchStatementValue.GetValueType();
+
+                        if (negateToken is not null)
                         {
-                            throw new ScriptParsingException(tokens.Current, $"Unable to assign switch case value {switchStatementValue} of type {switchStatementValue.GetValueType()} to switch value type {switchType}");
+                            if (caseValue is null || !caseType.IsPowerOperandType() || caseValue is ulong)
+                            {
+                                throw new ScriptParsingException(negateToken, $"A minus sign in a switch case label must be followed by a number. Received {switchStatementValue} of type {caseType.Name}.");
+                            }
+
+                            caseValue = UnaryOperation.PerformNegate(caseValue);
+                            caseType = caseValue.GetType();
                         }
 
-                        mappedValues.Add(switchStatementValue.GetAs<object>());
+                        if (!caseType.IsAssignableTo(switchType))
+                        {
+                            throw new ScriptParsingException(tokens.Current, $"Unable to assign switch case value {caseValue} of type {caseType} to switch value type {switchType}");
+                        }
+
+                        mappedValues.Add(caseValue);
 
                         continue;
                     }

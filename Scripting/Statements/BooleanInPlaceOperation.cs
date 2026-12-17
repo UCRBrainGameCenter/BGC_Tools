@@ -48,26 +48,28 @@ namespace BGC.Scripting
             ScopeRuntimeContext context,
             CancellationToken ct)
         {
+            IValue target = ValueLocation.Resolve(assignee, context);
+
             switch (operatorType)
             {
                 case Operator.AndEquals:
-                    if (!assignee.GetAs<bool>(context))
+                    if (!target.GetAs<bool>(context))
                     {
                         //Short Circuiting
                         //No need to set anything
                         break;
                     }
-                    assignee.SetAs(context, value.GetAs<bool>(context));
+                    target.SetAs(context, value.GetAs<bool>(context));
                     break;
 
                 case Operator.OrEquals:
-                    if (assignee.GetAs<bool>(context))
+                    if (target.GetAs<bool>(context))
                     {
                         //Short Circuiting
                         //No need to set anything
                         break;
                     }
-                    assignee.SetAs(context, value.GetAs<bool>(context));
+                    target.SetAs(context, value.GetAs<bool>(context));
                     break;
 
                 default:

@@ -36,7 +36,8 @@ namespace BGC.Scripting
                 throw new ScriptRuntimeException($"Incompatible types for operator {Operator.PlusEquals}: {assignee} of type {assigneeType.Name} and {value} of type {value.GetValueType().Name}");
             }
 
-            assignee.SetAs(context, assignee.GetAs<string>(context) + GetStringValue(value, context));
+            IValue target = ValueLocation.Resolve(assignee, context);
+            target.SetAs(context, target.GetAs<string>(context) + GetStringValue(value, context));
 
             return FlowState.Nominal;
         }
